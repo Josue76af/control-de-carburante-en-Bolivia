@@ -15,7 +15,6 @@ class Settings(BaseSettings):
     oracle_admin_user: str
     oracle_admin_password: str
     oracle_dsn: str
-    demo_operator_password: str | None = None
 
 
 ROLES = (
@@ -36,8 +35,6 @@ def main():
         parser.error("El archivo de credenciales ya existe")
 
     settings = Settings()
-    if settings.demo_operator_password and len(settings.demo_operator_password) < 20:
-        parser.error("DEMO_OPERATOR_PASSWORD debe tener al menos 20 caracteres")
     credentials = []
     with oracledb.connect(
         user=settings.oracle_admin_user,
@@ -65,8 +62,7 @@ def main():
 
         for role in ROLES:
             username = f"web_demo_{role.lower()}"
-            password = (settings.demo_operator_password if role == "OPERADOR"
-                        and settings.demo_operator_password else secrets.token_urlsafe(24))
+            password = secrets.token_urlsafe(24)
             user_id = cursor.var(oracledb.NUMBER)
             cursor.execute(
                 """INSERT INTO usuario_sistema(usuario,nombre_completo,hash_credencial)

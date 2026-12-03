@@ -19,7 +19,7 @@ function format(value: unknown) {
   return String(value)
 }
 
-export default function DataView({ user }: { user: User }) {
+export default function DataView({ user, demo }: { user: User; demo: boolean }) {
   const available = sections.filter(section => section.roles.some(role => user.roles.includes(role)))
   const [selected, setSelected] = useState(available[0]?.path ?? '')
   const [data, setData] = useState<DataRow[]>([])
@@ -57,7 +57,7 @@ export default function DataView({ user }: { user: User }) {
   const visible = filtered.slice(page * 10, page * 10 + 10)
 
   return <section className="card data-panel">
-    <div className="section-head"><span className="step">▦</span><h2>Consultas de Oracle</h2></div>
+    <div className="section-head"><span className="step">▦</span><h2>{demo ? 'Datos de demostración' : 'Consultas de Oracle'}</h2></div>
     <div className="tabs">{available.map(section => <button
       key={section.path}
       className={selected === section.path ? 'active' : ''}

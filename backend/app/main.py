@@ -119,6 +119,11 @@ def health():
     return {"estado": "ok"}
 
 
+@app.get("/api/config")
+def config():
+    return {"mode": "oracle"}
+
+
 @app.post("/api/login")
 def login(body: LoginRequest, response: Response):
     username = body.usuario.strip().lower()
