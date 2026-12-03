@@ -12,7 +12,7 @@ Para crear seis cuentas de demostración, ejecute desde `backend`:
 .\.venv\Scripts\python.exe seed_demo_accounts.py --credentials-out "$env:USERPROFILE\carburantes-demo-credenciales.csv"
 ```
 
-El archivo de claves se crea fuera del repositorio. El script se detiene si alguna cuenta ya existe. Las contraseñas se generan de forma aleatoria y se guardan como hash Argon2 en Oracle.
+El archivo de claves se crea fuera del repositorio. El script se detiene si alguna cuenta ya existe. Las contraseñas se generan de forma aleatoria y se guardan como hash Argon2 en Oracle. Si `.env` contiene `DEMO_OPERATOR_PASSWORD`, se utiliza esa contraseña para `web_demo_operador` al crear la cuenta.
 
 ## Iniciar servidores
 
