@@ -10,6 +10,9 @@
 .idea/
 .vscode/
 __pycache__/
+.venv/
+dist/
+*.tsbuildinfo
 *.pyc
 node_modules/
 target/

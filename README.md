@@ -1,5 +1,10 @@
 # Sistema de Control de Carburantes en Bolivia
 
+La aplicación web local usa React, FastAPI y el esquema Oracle `CARBURANTES`.
+Consulte [la guía de ejecución local](docs/ejecucion_local.md) para usarla a través
+del túnel SSH a Oracle. El estado verificado y los módulos pendientes están en
+[docs/web_estado.md](docs/web_estado.md).
+
 Proyecto final de **Taller de Base de Datos**  usando Oracle Database, Docker y Cloud.
 
 

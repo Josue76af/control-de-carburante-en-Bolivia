@@ -107,6 +107,11 @@ def operator(user=Depends(current_user)):
     return user
 
 
+def require_roles(user, *roles):
+    if not set(roles).intersection(user["roles"]):
+        raise HTTPException(403, "Sin permiso para consultar esta sección")
+
+
 @app.get("/api/health")
 def health():
     with connection() as db:
@@ -194,6 +199,167 @@ def nozzles(user=Depends(operator)):
                   AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(SYSDATE))
                 ORDER BY e.nombre, m.codigo""",
             user_id=user["id_usuario"],
+        )
+        return rows(cursor)
+
+
+@app.get("/api/propietario/vehiculos")
+def owner_vehicles(user=Depends(current_user)):
+    require_roles(user, "PROPIETARIO")
+    if user["id_persona"] is None:
+        raise HTTPException(403, "Cuenta sin propietario vinculado")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(
+            """SELECT v.id_vehiculo, v.placa, v.tipo_vehiculo, v.marca,
+                      v.modelo, v.estado, v.capacidad_tanque_l, t.nombre AS combustible
+                 FROM vehiculo v JOIN tipo_combustible t
+                   ON t.id_combustible=v.id_combustible
+                WHERE v.id_persona=:persona ORDER BY v.placa""",
+            persona=user["id_persona"],
+        )
+        return rows(cursor)
+
+
+@app.get("/api/propietario/cupo")
+def owner_quota(user=Depends(current_user)):
+    require_roles(user, "PROPIETARIO")
+    if user["id_persona"] is None:
+        raise HTTPException(403, "Cuenta sin propietario vinculado")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(
+            """SELECT c.litros_asignados, c.litros_consumidos,
+                      c.litros_asignados-c.litros_consumidos AS litros_disponibles,
+                      c.fecha_inicio_semana
+                 FROM cupo_semanal c
+                WHERE c.id_persona=:persona
+                  AND c.fecha_inicio_semana=TRUNC(
+                    CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE),'IW')""",
+            persona=user["id_persona"],
+        )
+        quota = rows(cursor)
+        if quota:
+            return quota[0]
+        cursor.execute(
+            """SELECT litros_semanales FROM (
+                 SELECT litros_semanales FROM politica_subvencion
+                  WHERE vigencia_desde<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
+                    AND (vigencia_hasta IS NULL OR vigencia_hasta>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))
+                  ORDER BY vigencia_desde DESC, id_politica DESC
+               ) WHERE ROWNUM=1"""
+        )
+        policy = cursor.fetchone()
+        if not policy:
+            raise HTTPException(503, "No hay política vigente")
+        return {"litros_asignados": policy[0], "litros_consumidos": 0,
+                "litros_disponibles": policy[0]}
+
+
+@app.get("/api/propietario/historial")
+def owner_history(user=Depends(current_user)):
+    require_roles(user, "PROPIETARIO")
+    if user["id_persona"] is None:
+        raise HTTPException(403, "Cuenta sin propietario vinculado")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(
+            """SELECT * FROM (
+                 SELECT c.id_carga, s.codigo_operacion, v.placa,
+                        e.nombre AS estacion, c.litros_reales,
+                        c.monto_total_bs, c.fecha_fin
+                   FROM carga_combustible c
+                   JOIN solicitud_carga s ON s.id_solicitud=c.id_solicitud
+                   JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo
+                   JOIN estacion_servicio e ON e.id_estacion=s.id_estacion
+                  WHERE s.id_persona=:persona
+                  ORDER BY c.fecha_fin DESC
+               ) WHERE ROWNUM<=100""",
+            persona=user["id_persona"],
+        )
+        return rows(cursor)
+
+
+@app.get("/api/estaciones")
+def stations(user=Depends(current_user)):
+    require_roles(user, "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(
+            """SELECT id_estacion, codigo, nombre, departamento, municipio,
+                      estado, latitud, longitud
+                 FROM estacion_servicio ORDER BY nombre"""
+        )
+        return rows(cursor)
+
+
+@app.get("/api/inventario")
+def inventory(user=Depends(current_user)):
+    require_roles(user, "ADMIN_ESTACION", "ADMIN_CENTRAL", "AUDITOR")
+    with connection() as db:
+        cursor = db.cursor()
+        if "ADMIN_ESTACION" in user["roles"] and "ADMIN_CENTRAL" not in user["roles"] and "AUDITOR" not in user["roles"]:
+            cursor.execute(
+                """SELECT t.id_tanque, e.nombre AS estacion, t.codigo,
+                          f.nombre AS combustible, t.saldo_estimado_l,
+                          t.capacidad_max_l, t.estado
+                     FROM tanque_estacion t
+                     JOIN estacion_servicio e ON e.id_estacion=t.id_estacion
+                     JOIN tipo_combustible f ON f.id_combustible=t.id_combustible
+                    WHERE EXISTS (
+                      SELECT 1 FROM asignacion_estacion a
+                       WHERE a.id_usuario=:user_id AND a.id_estacion=t.id_estacion
+                         AND a.fecha_inicio<=TRUNC(SYSDATE)
+                         AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(SYSDATE)))
+                    ORDER BY e.nombre, t.codigo""",
+                user_id=user["id_usuario"],
+            )
+        else:
+            cursor.execute(
+                """SELECT t.id_tanque, e.nombre AS estacion, t.codigo,
+                          f.nombre AS combustible, t.saldo_estimado_l,
+                          t.capacidad_max_l, t.estado
+                     FROM tanque_estacion t
+                     JOIN estacion_servicio e ON e.id_estacion=t.id_estacion
+                     JOIN tipo_combustible f ON f.id_combustible=t.id_combustible
+                    ORDER BY e.nombre, t.codigo"""
+            )
+        return rows(cursor)
+
+
+@app.get("/api/alertas")
+def alerts(user=Depends(current_user)):
+    require_roles(user, "PROPIETARIO", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+    with connection() as db:
+        cursor = db.cursor()
+        if "PROPIETARIO" in user["roles"] and not set(user["roles"]).intersection({"SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"}):
+            cursor.execute(
+                """SELECT * FROM (SELECT id_alerta, tipo, severidad,
+                          descripcion, estado, fecha_deteccion
+                     FROM alerta WHERE id_persona=:persona
+                       OR id_vehiculo IN (SELECT id_vehiculo FROM vehiculo WHERE id_persona=:persona)
+                    ORDER BY fecha_deteccion DESC) WHERE ROWNUM<=100""",
+                persona=user["id_persona"],
+            )
+        else:
+            cursor.execute(
+                """SELECT * FROM (SELECT id_alerta, tipo, severidad,
+                          descripcion, estado, fecha_deteccion
+                     FROM alerta ORDER BY fecha_deteccion DESC) WHERE ROWNUM<=100"""
+            )
+        return rows(cursor)
+
+
+@app.get("/api/auditoria")
+def audit(user=Depends(current_user)):
+    require_roles(user, "AUDITOR", "ADMIN_CENTRAL")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(
+            """SELECT * FROM (SELECT id_auditoria, id_usuario, accion, objeto,
+                      id_registro, fecha_hora
+                 FROM auditoria_funcional ORDER BY fecha_hora DESC)
+                WHERE ROWNUM<=100"""
         )
         return rows(cursor)
 
