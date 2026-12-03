@@ -1,0 +1,5 @@
+# Sustituir DOMAIN por un dominio que apunte a esta instancia.
+{$DOMAIN} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080
+}

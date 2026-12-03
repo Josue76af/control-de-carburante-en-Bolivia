@@ -1,0 +1,52 @@
+"""Crea una cuenta web con contraseña ingresada de forma privada."""
+import argparse
+import getpass
+
+import oracledb
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pwdlib import PasswordHash
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
+    oracle_admin_user: str
+    oracle_admin_password: str
+    oracle_dsn: str
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("usuario")
+parser.add_argument("nombre")
+parser.add_argument("rol", choices=["PROPIETARIO", "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"])
+parser.add_argument("--persona", type=int)
+args = parser.parse_args()
+if (args.rol == "PROPIETARIO") != (args.persona is not None):
+    parser.error("El propietario requiere --persona y otros roles no lo admiten")
+password = getpass.getpass("Contraseña: ")
+if len(password) < 12:
+    parser.error("Se requieren al menos 12 caracteres")
+settings = Settings()
+with oracledb.connect(user=settings.oracle_admin_user, password=settings.oracle_admin_password,
+                      dsn=settings.oracle_dsn) as db:
+    cursor = db.cursor()
+    cursor.execute("SELECT id_rol FROM rol WHERE nombre=:rol", rol=args.rol)
+    role = cursor.fetchone()
+    if role is None:
+        parser.error("Falta el rol en Oracle. Aplique la migración 001")
+    cursor.execute(
+        """INSERT INTO usuario_sistema(usuario,nombre_completo,hash_credencial)
+           VALUES(:usuario,:nombre,:hash) RETURNING id_usuario INTO :id_usuario""",
+        usuario=args.usuario.lower(), nombre=args.nombre,
+        hash=PasswordHash.recommended().hash(password),
+        id_usuario=(user_id := cursor.var(oracledb.NUMBER)),
+    )
+    uid = int(user_id.getvalue()[0])
+    cursor.execute("INSERT INTO usuario_rol(id_usuario,id_rol) VALUES(:uid,:rid)",
+                   uid=uid, rid=role[0])
+    if args.persona is not None:
+        cursor.execute(
+            "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:uid,:pid)",
+            uid=uid, pid=args.persona,
+        )
+    db.commit()
+    print(f"Cuenta creada. ID {uid}")
