@@ -195,8 +195,9 @@ def nozzles(user=Depends(operator)):
                  JOIN tanque_estacion t ON t.id_tanque=m.id_tanque
                  JOIN estacion_servicio e ON e.id_estacion=s.id_estacion
                  JOIN asignacion_estacion a ON a.id_estacion=e.id_estacion
-                WHERE a.id_usuario=:user_id AND a.fecha_inicio<=TRUNC(SYSDATE)
-                  AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(SYSDATE))
+                WHERE a.id_usuario=:user_id
+                  AND a.fecha_inicio<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
+                  AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))
                 ORDER BY e.nombre, m.codigo""",
             user_id=user["id_usuario"],
         )
@@ -309,8 +310,8 @@ def inventory(user=Depends(current_user)):
                     WHERE EXISTS (
                       SELECT 1 FROM asignacion_estacion a
                        WHERE a.id_usuario=:user_id AND a.id_estacion=t.id_estacion
-                         AND a.fecha_inicio<=TRUNC(SYSDATE)
-                         AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(SYSDATE)))
+                         AND a.fecha_inicio<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
+                         AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))))
                     ORDER BY e.nombre, t.codigo""",
                 user_id=user["id_usuario"],
             )

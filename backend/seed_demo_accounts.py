@@ -48,6 +48,11 @@ def main():
         station = cursor.fetchone()
         if not person or not station:
             parser.error("Cargue los datos demo de los módulos 01 y 02 primero")
+        cursor.execute("SELECT nombre FROM rol")
+        available_roles = {row[0] for row in cursor}
+        missing_roles = set(ROLES) - available_roles
+        if missing_roles:
+            parser.error(f"Faltan roles en Oracle: {', '.join(sorted(missing_roles))}")
 
         for role in ROLES:
             username = f"web_demo_{role.lower()}"
@@ -79,7 +84,7 @@ def main():
             if role in ("OPERADOR", "ADMIN_ESTACION"):
                 cursor.execute(
                     """INSERT INTO asignacion_estacion(id_usuario,id_estacion,fecha_inicio)
-                       VALUES(:uid,:station,TRUNC(SYSDATE))""",
+                       VALUES(:uid,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
                     uid=uid, station=station[0],
                 )
             credentials.append((username, role, password))
