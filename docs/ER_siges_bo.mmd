@@ -1,0 +1,382 @@
+erDiagram
+    direction LR
+    WEB_USUARIO_PERSONA {
+        NUMBER id_usuario PK, FK
+        NUMBER id_persona UK, FK
+    }
+    WEB_SCHEMA_VERSION {
+        NUMBER version_num PK
+        TIMESTAMP aplicado_en
+    }
+    TIPO_COMBUSTIBLE {
+        NUMBER id_combustible PK
+        VARCHAR2 codigo UK
+        VARCHAR2 nombre
+        CHAR estado
+    }
+    PERSONA {
+        NUMBER id_persona PK
+        VARCHAR2 ci UK
+        VARCHAR2 correo
+        VARCHAR2 nombres
+        VARCHAR2 apellidos
+        VARCHAR2 telefono
+        VARCHAR2 estado
+        TIMESTAMP fecha_registro
+    }
+    POLITICA_SUBVENCION {
+        NUMBER id_politica PK
+        DATE vigencia_desde UK
+        DATE vigencia_hasta
+        NUMBER litros_semanales
+        NUMBER max_vehiculos
+        VARCHAR2 motivo
+        TIMESTAMP fecha_registro
+    }
+    VEHICULO {
+        NUMBER id_vehiculo PK
+        NUMBER id_persona FK
+        NUMBER id_combustible FK
+        VARCHAR2 placa UK
+        VARCHAR2 rfid UK
+        VARCHAR2 numero_ruat
+        VARCHAR2 tipo_vehiculo
+        VARCHAR2 marca
+        VARCHAR2 modelo
+        NUMBER anio_fabricacion
+        NUMBER capacidad_tanque_l
+        VARCHAR2 estado
+        TIMESTAMP fecha_registro
+        TIMESTAMP fecha_actualizacion
+    }
+    BIOMETRIA {
+        NUMBER id_biometria PK
+        NUMBER id_persona FK
+        VARCHAR2 dedo
+        BLOB plantilla_cifrada
+        VARCHAR2 algoritmo
+        VARCHAR2 version_plantilla
+        VARCHAR2 proveedor_dispositivo
+        VARCHAR2 estado
+        TIMESTAMP fecha_enrolamiento
+        TIMESTAMP fecha_revocacion
+    }
+    CUPO_SEMANAL {
+        NUMBER id_cupo PK
+        NUMBER id_persona FK
+        NUMBER id_politica FK
+        DATE fecha_inicio_semana
+        NUMBER litros_asignados
+        NUMBER litros_consumidos
+    }
+    HABILITACION_VEHICULO {
+        NUMBER id_habilitacion PK
+        NUMBER id_persona FK
+        NUMBER id_vehiculo FK
+        TIMESTAMP habilitado_desde
+        TIMESTAMP habilitado_hasta
+        VARCHAR2 motivo
+    }
+    PERFIL_CONSUMO {
+        NUMBER id_perfil PK
+        VARCHAR2 categoria
+        NUMBER cilindrada_min
+        NUMBER cilindrada_max
+        NUMBER consumo_l_100km
+        DATE vigencia_desde
+    }
+    PRECIO_COMBUSTIBLE {
+        NUMBER id_precio PK
+        NUMBER id_combustible FK
+        VARCHAR2 tarifa
+        NUMBER precio_litro
+        DATE vigencia_desde
+        DATE vigencia_hasta
+    }
+    ESTACION_SERVICIO {
+        VARCHAR2 responsable
+        VARCHAR2 horario
+        VARCHAR2 telefono
+        VARCHAR2 correo
+        NUMBER id_estacion PK
+        VARCHAR2 codigo UK
+        VARCHAR2 nombre
+        VARCHAR2 departamento
+        VARCHAR2 municipio
+        VARCHAR2 direccion
+        NUMBER latitud
+        NUMBER longitud
+        VARCHAR2 estado
+    }
+    SURTIDOR {
+        NUMBER id_surtidor PK
+        NUMBER id_estacion FK
+        VARCHAR2 codigo
+        VARCHAR2 estado
+    }
+    TANQUE_ESTACION {
+        NUMBER id_tanque PK
+        NUMBER id_estacion FK
+        NUMBER id_combustible FK
+        VARCHAR2 codigo
+        NUMBER capacidad_max_l
+        NUMBER saldo_estimado_l
+        VARCHAR2 estado
+    }
+    MANGUERA {
+        NUMBER id_manguera PK
+        NUMBER id_surtidor FK
+        NUMBER id_tanque FK
+        VARCHAR2 codigo
+        VARCHAR2 estado
+    }
+    USUARIO_SISTEMA {
+        NUMBER id_usuario PK
+        VARCHAR2 usuario UK
+        VARCHAR2 nombre_completo
+        VARCHAR2 hash_credencial
+        VARCHAR2 correo
+        VARCHAR2 estado
+        TIMESTAMP fecha_registro
+    }
+    ROL {
+        NUMBER id_rol PK
+        VARCHAR2 nombre UK
+        VARCHAR2 descripcion
+    }
+    USUARIO_ROL {
+        NUMBER id_usuario PK, FK
+        NUMBER id_rol PK, FK
+        TIMESTAMP fecha_asignacion
+    }
+    ASIGNACION_ESTACION {
+        NUMBER id_asignacion PK
+        NUMBER id_usuario FK
+        NUMBER id_estacion FK
+        DATE fecha_inicio
+        DATE fecha_fin
+    }
+    LOTE_COMBUSTIBLE {
+        NUMBER id_lote PK
+        NUMBER id_combustible FK
+        VARCHAR2 codigo_lote UK
+        VARCHAR2 proveedor
+        DATE fecha_lote
+    }
+    RECEPCION_COMBUSTIBLE {
+        NUMBER id_recepcion PK
+        NUMBER id_lote FK
+        NUMBER id_tanque FK
+        NUMBER id_usuario FK
+        NUMBER litros_recibidos
+        VARCHAR2 numero_documento UK
+        TIMESTAMP fecha_hora
+    }
+    SOLICITUD_CARGA {
+        NUMBER id_solicitud PK
+        VARCHAR2 codigo_operacion UK
+        NUMBER id_persona FK
+        NUMBER id_vehiculo FK
+        NUMBER id_estacion FK
+        NUMBER id_manguera FK
+        NUMBER id_operador FK
+        NUMBER litros_solicitados
+        TIMESTAMP fecha_hora
+        VARCHAR2 estado
+        VARCHAR2 motivo_rechazo
+    }
+    VALIDACION_CARGA {
+        NUMBER id_validacion PK
+        NUMBER id_solicitud FK
+        VARCHAR2 regla
+        VARCHAR2 resultado
+        VARCHAR2 detalle
+        TIMESTAMP fecha_hora
+    }
+    CARGA_COMBUSTIBLE {
+        NUMBER id_carga PK
+        NUMBER id_solicitud UK, FK
+        NUMBER litros_reales
+        NUMBER monto_total_bs
+        TIMESTAMP fecha_fin
+    }
+    DETALLE_CARGA {
+        NUMBER id_detalle PK
+        NUMBER id_carga FK
+        NUMBER id_precio FK
+        NUMBER id_cupo FK
+        VARCHAR2 tarifa_aplicada
+        NUMBER litros
+        NUMBER precio_unitario_bs
+        NUMBER subtotal_bs
+    }
+    MOVIMIENTO_INVENTARIO {
+        NUMBER id_movimiento PK
+        NUMBER id_tanque FK
+        NUMBER id_recepcion UK, FK
+        NUMBER id_carga UK, FK
+        VARCHAR2 tipo
+        NUMBER litros
+        TIMESTAMP fecha_hora
+    }
+    MEDICION_INVENTARIO {
+        NUMBER id_medicion PK
+        NUMBER id_tanque FK
+        NUMBER id_usuario FK
+        TIMESTAMP fecha_hora
+        NUMBER saldo_fisico_l
+        VARCHAR2 observaciones
+    }
+    ALERTA {
+        NUMBER id_alerta PK
+        NUMBER id_solicitud FK
+        NUMBER id_persona FK
+        NUMBER id_vehiculo FK
+        NUMBER id_estacion FK
+        VARCHAR2 tipo
+        VARCHAR2 severidad
+        VARCHAR2 descripcion
+        VARCHAR2 estado
+        TIMESTAMP fecha_deteccion
+        TIMESTAMP fecha_resolucion
+    }
+    HISTORIAL_ALERTA {
+        NUMBER id_historial PK
+        NUMBER id_alerta FK
+        NUMBER id_usuario FK
+        VARCHAR2 estado_anterior
+        VARCHAR2 estado_nuevo
+        VARCHAR2 observacion
+        TIMESTAMP fecha_hora
+    }
+    BLOQUEO {
+        NUMBER id_bloqueo PK
+        NUMBER id_persona FK
+        NUMBER id_vehiculo FK
+        NUMBER id_alerta FK
+        VARCHAR2 tipo
+        VARCHAR2 motivo
+        TIMESTAMP fecha_inicio
+        TIMESTAMP fecha_fin
+    }
+    RECLAMO {
+        NUMBER id_reclamo PK
+        NUMBER id_persona FK
+        NUMBER id_estacion FK
+        NUMBER id_carga FK
+        NUMBER id_lote FK
+        VARCHAR2 tipo
+        VARCHAR2 descripcion
+        VARCHAR2 estado
+        VARCHAR2 respuesta
+        TIMESTAMP fecha_registro
+        TIMESTAMP fecha_cierre
+    }
+    AUDITORIA_FUNCIONAL {
+        VARCHAR2 rol_aplicacion
+        VARCHAR2 ip_origen
+        VARCHAR2 motivo_evento
+        NUMBER id_auditoria PK
+        NUMBER id_usuario FK
+        VARCHAR2 usuario_bd
+        VARCHAR2 accion
+        VARCHAR2 objeto
+        VARCHAR2 id_registro
+        CLOB valor_antes
+        CLOB valor_despues
+        TIMESTAMP fecha_hora
+    }
+    USUARIO_SISTEMA ||--o| WEB_USUARIO_PERSONA : "id_usuario"
+    PERSONA ||..o| WEB_USUARIO_PERSONA : "id_persona"
+    PERSONA ||..o{ VEHICULO : "id_persona"
+    TIPO_COMBUSTIBLE ||..o{ VEHICULO : "id_combustible"
+    PERSONA ||..o{ BIOMETRIA : "id_persona"
+    PERSONA ||..o{ CUPO_SEMANAL : "id_persona"
+    POLITICA_SUBVENCION ||..o{ CUPO_SEMANAL : "id_politica"
+    PERSONA ||..o{ HABILITACION_VEHICULO : "id_persona"
+    VEHICULO ||..o{ HABILITACION_VEHICULO : "id_vehiculo"
+    TIPO_COMBUSTIBLE ||..o{ PRECIO_COMBUSTIBLE : "id_combustible"
+    ESTACION_SERVICIO ||..o{ SURTIDOR : "id_estacion"
+    ESTACION_SERVICIO ||..o{ TANQUE_ESTACION : "id_estacion"
+    TIPO_COMBUSTIBLE ||..o{ TANQUE_ESTACION : "id_combustible"
+    SURTIDOR ||..o{ MANGUERA : "id_surtidor"
+    TANQUE_ESTACION ||..o{ MANGUERA : "id_tanque"
+    USUARIO_SISTEMA ||--o{ USUARIO_ROL : "id_usuario"
+    ROL ||--o{ USUARIO_ROL : "id_rol"
+    USUARIO_SISTEMA ||..o{ ASIGNACION_ESTACION : "id_usuario"
+    ESTACION_SERVICIO ||..o{ ASIGNACION_ESTACION : "id_estacion"
+    TIPO_COMBUSTIBLE ||..o{ LOTE_COMBUSTIBLE : "id_combustible"
+    LOTE_COMBUSTIBLE ||..o{ RECEPCION_COMBUSTIBLE : "id_lote"
+    TANQUE_ESTACION ||..o{ RECEPCION_COMBUSTIBLE : "id_tanque"
+    USUARIO_SISTEMA ||..o{ RECEPCION_COMBUSTIBLE : "id_usuario"
+    PERSONA ||..o{ SOLICITUD_CARGA : "id_persona"
+    VEHICULO ||..o{ SOLICITUD_CARGA : "id_vehiculo"
+    ESTACION_SERVICIO ||..o{ SOLICITUD_CARGA : "id_estacion"
+    MANGUERA ||..o{ SOLICITUD_CARGA : "id_manguera"
+    USUARIO_SISTEMA ||..o{ SOLICITUD_CARGA : "id_operador"
+    SOLICITUD_CARGA ||..o{ VALIDACION_CARGA : "id_solicitud"
+    SOLICITUD_CARGA ||..o| CARGA_COMBUSTIBLE : "id_solicitud"
+    CARGA_COMBUSTIBLE ||..o{ DETALLE_CARGA : "id_carga"
+    PRECIO_COMBUSTIBLE ||..o{ DETALLE_CARGA : "id_precio"
+    CUPO_SEMANAL |o..o{ DETALLE_CARGA : "id_cupo"
+    TANQUE_ESTACION ||..o{ MOVIMIENTO_INVENTARIO : "id_tanque"
+    RECEPCION_COMBUSTIBLE |o..o| MOVIMIENTO_INVENTARIO : "id_recepcion"
+    CARGA_COMBUSTIBLE |o..o| MOVIMIENTO_INVENTARIO : "id_carga"
+    TANQUE_ESTACION ||..o{ MEDICION_INVENTARIO : "id_tanque"
+    USUARIO_SISTEMA ||..o{ MEDICION_INVENTARIO : "id_usuario"
+    SOLICITUD_CARGA |o..o{ ALERTA : "id_solicitud"
+    PERSONA |o..o{ ALERTA : "id_persona"
+    VEHICULO |o..o{ ALERTA : "id_vehiculo"
+    ESTACION_SERVICIO |o..o{ ALERTA : "id_estacion"
+    ALERTA ||..o{ HISTORIAL_ALERTA : "id_alerta"
+    USUARIO_SISTEMA |o..o{ HISTORIAL_ALERTA : "id_usuario"
+    PERSONA |o..o{ BLOQUEO : "id_persona"
+    VEHICULO |o..o{ BLOQUEO : "id_vehiculo"
+    ALERTA |o..o{ BLOQUEO : "id_alerta"
+    PERSONA ||..o{ RECLAMO : "id_persona"
+    ESTACION_SERVICIO ||..o{ RECLAMO : "id_estacion"
+    CARGA_COMBUSTIBLE |o..o{ RECLAMO : "id_carga"
+    LOTE_COMBUSTIBLE |o..o{ RECLAMO : "id_lote"
+    USUARIO_SISTEMA |o..o{ AUDITORIA_FUNCIONAL : "id_usuario"
+
+    WEB_SESION {
+        CHAR token_hash PK
+        NUMBER id_usuario FK
+        TIMESTAMP creada_en
+        TIMESTAMP vence_en
+        TIMESTAMP revocada_en
+    }
+    WEB_INTENTO_ACCESO {
+        CHAR clave PK
+        NUMBER intentos
+        TIMESTAMP vence_en
+    }
+    WEB_RECUPERACION {
+        CHAR token_hash PK
+        NUMBER id_usuario UK, FK
+        TIMESTAMP vence_en
+    }
+    WEB_RESERVA_CARGA {
+        VARCHAR2 codigo PK
+        NUMBER id_persona FK
+        NUMBER id_vehiculo FK
+        NUMBER id_tanque FK
+        NUMBER id_manguera FK
+        NUMBER id_operador FK
+        NUMBER litros
+        VARCHAR2 evidencia
+        NUMBER tarifa_sub
+        NUMBER tarifa_int
+        NUMBER litros_sub
+        TIMESTAMP vence_en
+        VARCHAR2 estado
+        NUMBER id_carga UK, FK
+    }
+    USUARIO_SISTEMA ||..o{ WEB_SESION : "id_usuario"
+    USUARIO_SISTEMA ||..o| WEB_RECUPERACION : "id_usuario"
+    USUARIO_SISTEMA ||..o{ WEB_RESERVA_CARGA : "id_operador"
+    PERSONA ||..o{ WEB_RESERVA_CARGA : "id_persona"
+    VEHICULO ||..o{ WEB_RESERVA_CARGA : "id_vehiculo"
+    TANQUE_ESTACION ||..o{ WEB_RESERVA_CARGA : "id_tanque"
+    MANGUERA ||..o{ WEB_RESERVA_CARGA : "id_manguera"
+    CARGA_COMBUSTIBLE |o..o| WEB_RESERVA_CARGA : "id_carga"

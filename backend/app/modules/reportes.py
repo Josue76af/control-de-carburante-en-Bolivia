@@ -1,0 +1,220 @@
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+import csv
+from io import BytesIO, StringIO
+from typing import Annotated, Literal
+from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Query, Response
+
+from app.core.access import operation_scope, owner_id, require_roles, station_scope
+from app.database.oracle import connection, rows
+from app.modules.consultas import User
+
+router = APIRouter(prefix="/reportes", tags=["Reportes"])
+ZONE = ZoneInfo("America/La_Paz")
+MANAGEMENT = ("ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+CARGAS = """solicitud_carga s JOIN carga_combustible c ON c.id_solicitud=s.id_solicitud
+            JOIN estacion_servicio e ON e.id_estacion=s.id_estacion"""
+ESTACION = "e.id_estacion"
+OP = "operaciones"
+PERIOD = "periodo"
+EXPORT_LIMIT = 5000
+
+
+@dataclass(frozen=True)
+class Report:
+    title: str
+    select: str
+    source: str
+    timestamp: str
+    scope: str
+    group: str = ""
+    condition: str = "1=1"
+    roles: tuple[str, ...] = MANAGEMENT
+
+
+def aggregate(title, group, source=CARGAS, timestamp="c.fecha_fin"):
+    group_select = f"{group} AS categoria," if group else ""
+    return Report(title, f"""{group_select} COUNT(*) AS cargas,
+                 SUM(c.litros_reales) AS litros,SUM(c.monto_total_bs) AS monto_bs""",
+                  source, timestamp, OP, group, "s.estado='COMPLETADA'")
+
+
+REPORTS = {
+    "consumo": aggregate("Consumo nacional de carburantes", ""),
+    "departamentos": aggregate("Consumo por departamento", "e.departamento"),
+    "estaciones": aggregate("Consumo por estación", "e.codigo || ' · ' || e.nombre"),
+    "combustibles": aggregate("Consumo por combustible", "f.nombre",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo JOIN tipo_combustible f ON f.id_combustible=v.id_combustible"),
+    "tarifas": Report("Litros por tarifa", "d.tarifa_aplicada AS tarifa, SUM(d.litros) AS litros,SUM(d.subtotal_bs) AS monto_bs",
+        CARGAS + " JOIN detalle_carga d ON d.id_carga=c.id_carga", "c.fecha_fin", OP, "d.tarifa_aplicada",
+        "s.estado='COMPLETADA'"),
+    "cupos": Report("Utilización del cupo semanal", """TO_CHAR(c.fecha_inicio_semana,'YYYY-MM-DD') AS semana,
+        COUNT(*) AS cupos,SUM(c.litros_asignados) AS litros_asignados,SUM(c.litros_consumidos) AS litros_consumidos""",
+        "cupo_semanal c", "c.fecha_inicio_semana", PERIOD, "c.fecha_inicio_semana",
+        roles=("ADMIN_CENTRAL","PROPIETARIO")),
+    "ventas": aggregate("Ventas y montos por día", "TRUNC(c.fecha_fin-INTERVAL '4' HOUR)"),
+    "rechazos": Report("Solicitudes rechazadas", "e.nombre AS estacion,NVL(s.motivo_rechazo,'Sin motivo') AS motivo,COUNT(*) AS rechazos",
+        "solicitud_carga s JOIN estacion_servicio e ON e.id_estacion=s.id_estacion", "s.fecha_hora", OP,
+        "e.nombre,NVL(s.motivo_rechazo,'Sin motivo')", "s.estado='RECHAZADA'"),
+    "alertas": Report("Alertas y anomalías", "a.tipo,a.severidad,a.estado,COUNT(*) AS alertas",
+        "alerta a", "a.fecha_deteccion", "a.id_estacion", "a.tipo,a.severidad,a.estado"),
+    "recepciones": Report("Recepciones e inventario", "e.nombre AS estacion,t.codigo AS tanque,COUNT(*) AS recepciones,SUM(r.litros_recibidos) AS litros",
+        """recepcion_combustible r JOIN tanque_estacion t ON t.id_tanque=r.id_tanque
+           JOIN estacion_servicio e ON e.id_estacion=t.id_estacion""", "r.fecha_hora", ESTACION, "e.nombre,t.codigo"),
+    "diferencias": Report("Diferencias de inventario", "a.id_alerta AS numero_alerta,a.descripcion,a.estado,a.fecha_deteccion",
+        "alerta a", "a.fecha_deteccion", "a.id_estacion", condition="a.tipo IN ('DIFERENCIA_INVENTARIO','DEMO_SIGES_DIFERENCIA')"),
+    "operadores": aggregate("Abastecimientos por operador", "u.usuario",
+        CARGAS + " JOIN usuario_sistema u ON u.id_usuario=s.id_operador"),
+    "vehiculos": Report("Historial por vehículo", "v.placa,s.codigo_operacion,e.nombre AS estacion,c.litros_reales,c.monto_total_bs,c.fecha_fin",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo", "c.fecha_fin", OP, condition="s.estado='COMPLETADA'",
+        roles=(*MANAGEMENT, "PROPIETARIO", "OPERADOR")),
+    "auditoria": Report("Auditoría y trazabilidad", "a.accion,a.objeto,a.id_registro,a.rol_aplicacion,a.motivo_evento,a.fecha_hora",
+        """auditoria_funcional a LEFT JOIN carga_combustible c
+           ON a.objeto='CARGA_COMBUSTIBLE' AND a.id_registro=TO_CHAR(c.id_carga)
+           LEFT JOIN solicitud_carga s ON s.id_solicitud=c.id_solicitud""", "a.fecha_hora", "s.id_estacion",
+        roles=("ADMIN_CENTRAL","AUDITOR")),
+    "reclamos": Report("Reclamos por estado", "r.tipo,r.estado,COUNT(*) AS reclamos",
+        "reclamo r", "r.fecha_registro", "r.id_estacion", "r.tipo,r.estado",
+        roles=("ADMIN_ESTACION","ADMIN_CENTRAL")),
+    "proveedores": Report("Recepciones por proveedor", "l.proveedor,COUNT(*) AS recepciones,SUM(r.litros_recibidos) AS litros",
+        """recepcion_combustible r JOIN lote_combustible l ON l.id_lote=r.id_lote
+           JOIN tanque_estacion t ON t.id_tanque=r.id_tanque""", "r.fecha_hora", "t.id_estacion", "l.proveedor"),
+}
+REPORTS["consumo"] = Report(**{**vars(REPORTS["consumo"]), "roles": ("ADMIN_CENTRAL",)})
+
+
+def report_scope(report, user):
+    if report.scope == OP:
+        return operation_scope(user)
+    if report.scope == PERIOD:
+        if user["roles"][0] == "PROPIETARIO":
+            return "c.id_persona=:persona", {"persona": owner_id(user)}
+        return "1=1", {}
+    return station_scope(user, report.scope)
+
+
+def interval(start, end):
+    today = datetime.now(ZONE).date()
+    start = start or today - timedelta(days=6)
+    end = end or today
+    if end < start or (end - start).days > 366 or end > today:
+        raise HTTPException(422, "Seleccione un período válido de hasta 367 días, sin fechas futuras.")
+    return start, end
+
+
+def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
+    report = REPORTS.get(kind)
+    if report is None:
+        raise HTTPException(404, "Reporte desconocido")
+    require_roles(user, *report.roles)
+    scope, params = report_scope(report, user)
+    begin = datetime.combine(start, time.min, ZONE)
+    finish = datetime.combine(end + timedelta(days=1), time.min, ZONE)
+    if report.scope != PERIOD:
+        begin, finish = begin.astimezone(timezone.utc), finish.astimezone(timezone.utc)
+    binds = {**params, "desde": begin.replace(tzinfo=None), "hasta": finish.replace(tzinfo=None)}
+    if kind == "vehiculos" and plate:
+        scope = f"{scope} AND UPPER(TRIM(v.placa))=UPPER(:placa)"
+        binds["placa"] = plate.strip()
+    period = f"{report.timestamp}>=:desde AND {report.timestamp}<:hasta"
+    statement = f"SELECT {report.select} FROM {report.source} WHERE {scope} AND {period} AND {report.condition}"
+    if report.group:
+        statement += f" GROUP BY {report.group}"
+    order = report.group or ("1" if kind == "consumo" else f"{report.timestamp} DESC,2")
+    with connection() as db:
+        cursor = db.cursor()
+        total = None
+        if count:
+            cursor.execute(f"SELECT COUNT(*) FROM ({statement})", binds)
+            total, = cursor.fetchone()
+        cursor.execute(f"{statement} ORDER BY {order} OFFSET :offset ROWS FETCH NEXT :limite ROWS ONLY",
+                       {**binds, "offset": offset, "limite": limit})
+        columns = [column.name.lower() for column in cursor.description]
+        return report.title, columns, rows(cursor), total
+
+
+@router.get("")
+def catalog(user: User):
+    return [{"id": key, "titulo": item.title} for key, item in REPORTS.items() if user["roles"][0] in item.roles]
+
+
+@router.get("/{tipo}")
+def report(tipo: str, user: User, desde: date | None = None, hasta: date | None = None,
+           pagina: Annotated[int, Query(ge=1)] = 1, limite: Annotated[int, Query(ge=1, le=100)] = 20,
+           placa: Annotated[str | None, Query(max_length=15)] = None):
+    start, end = interval(desde, hasta)
+    title, columns, data, total = read_report(tipo, user, start, end, (pagina - 1) * limite, limite, placa)
+    return {"titulo": title, "columnas": columns, "items": data, "total": total, "desde": start, "hasta": end}
+
+
+def printable(value):
+    if value is None:
+        return ""
+    if isinstance(value, (datetime, date)):
+        return value.isoformat(sep=" ") if isinstance(value, datetime) else value.isoformat()
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def format_export(kind, title, columns, data, start, end):
+    rows_out = [[printable(row[column]) for column in columns] for row in data]
+    if kind == "csv":
+        stream = StringIO(newline="")
+        writer = csv.writer(stream)
+        writer.writerow(columns)
+        writer.writerows(rows_out)
+        return stream.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8"
+    stream = BytesIO()
+    if kind == "xlsx":
+        from openpyxl import Workbook
+
+        workbook = Workbook(write_only=True)
+        sheet = workbook.create_sheet("SIGES-BO")
+        sheet.append([title])
+        sheet.append([start.isoformat(), end.isoformat()])
+        sheet.append(columns)
+        for row in rows_out:
+            sheet.append(row)
+        workbook.save(stream)
+        return stream.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+    document = SimpleDocTemplate(stream, pagesize=landscape(A4), title=title,
+                                 leftMargin=28, rightMargin=28, topMargin=24, bottomMargin=24)
+    styles = getSampleStyleSheet()
+    cell_style = ParagraphStyle("SIGESCells", fontSize=7.5, leading=10, splitLongWords=True)
+    header = [column.replace("_", " ").capitalize() for column in columns]
+    entries = [[Paragraph(escape(str(cell)), cell_style) for cell in row] for row in [header, *rows_out]]
+    table = LongTable(entries, colWidths=[document.width / len(header)] * len(header), repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#c9eee5")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6fa")]),
+    ]))
+    document.build([Paragraph("SIGES-BO · " + escape(title), styles["Title"]),
+                    Paragraph(f"Período {start:%d/%m/%Y} a {end:%d/%m/%Y} · Hora de Bolivia", styles["Normal"]),
+                    Spacer(1, 12), table])
+    return stream.getvalue(), "application/pdf"
+
+
+@router.get("/{tipo}/exportar")
+def export(tipo: str, formato: Literal["csv", "xlsx", "pdf"], user: User,
+           desde: date | None = None, hasta: date | None = None,
+           placa: Annotated[str | None, Query(max_length=15)] = None):
+    start, end = interval(desde, hasta)
+    title, columns, data, _ = read_report(tipo, user, start, end, 0, EXPORT_LIMIT + 1, plate=placa, count=False)
+    if len(data) > EXPORT_LIMIT:
+        raise HTTPException(422, "La exportación supera 5.000 filas. Reduce el período o filtra por placa.")
+    content, mime = format_export(formato, title, columns, data, start, end)
+    return Response(content, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="siges-{tipo}-{start.isoformat()}.{formato}"',
+    })

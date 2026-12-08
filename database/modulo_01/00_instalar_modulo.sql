@@ -1,13 +1,12 @@
-
+-- MODULO 01: rutas corregidas para layout actual Tablas-BD/.
+-- Ejecutar con F5 una sola vez en esquema vacio.
 SET DEFINE OFF;
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK;
-
-@@integrante_1/01_tipo_combustible.sql
-@@integrante_1/02_persona.sql
-@@integrante_1/03_politica_subvencion.sql
-@@integrante_2/04_vehiculo.sql
-@@integrante_2/05_biometria.sql
-@@integrante_3/06_cupo_semanal.sql
-@@integrante_3/07_habilitacion_vehiculo.sql
-
-PROMPT === MODULO 01 CREADO: 7 TABLAS ===
+@@Tablas-BD/01_tipo_combustible.sql
+@@Tablas-BD/02_persona.sql
+@@Tablas-BD/03_politica_subvencion.sql
+@@Tablas-BD/04_vehiculo.sql
+@@Tablas-BD/05_biometria.sql
+@@Tablas-BD/06_cupo_semanal.sql
+@@Tablas-BD/07_habilitacion_vehiculo.sql
+PROMPT === MODULO 01 CREADO ===
