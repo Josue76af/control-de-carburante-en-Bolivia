@@ -11,7 +11,7 @@ from pwdlib import PasswordHash
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", extra="ignore")
     oracle_admin_user: str
     oracle_admin_password: str
     oracle_dsn: str
@@ -26,6 +26,7 @@ ROLES = (
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--credentials-out", required=True, type=Path)
+    parser.add_argument("--legacy", action="store_true", help="Usa las semillas históricas de los módulos 01/02.")
     args = parser.parse_args()
     output = args.credentials_out.resolve()
     repository = Path(__file__).resolve().parent.parent
@@ -42,9 +43,18 @@ def main():
         dsn=settings.oracle_dsn,
     ) as db:
         cursor = db.cursor()
-        cursor.execute("SELECT id_persona FROM persona WHERE ci='DEMO-1001'")
+        ci = "DEMO-1001" if args.legacy else "DEMO-SIG-0001"
+        station_code = "DEMO-ES-01" if args.legacy else "DEMO-SIG-01"
+        if not args.legacy:
+            cursor.execute("SELECT COUNT(*) FROM persona WHERE ci NOT LIKE 'DEMO-SIG-%'")
+            if cursor.fetchone()[0]:
+                parser.error("Se requiere un esquema Oracle de demostración aislado")
+            cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE codigo NOT LIKE 'DEMO-SIG-%'")
+            if cursor.fetchone()[0]:
+                parser.error("Se requiere un esquema Oracle de demostración aislado")
+        cursor.execute("SELECT id_persona FROM persona WHERE ci=:ci", ci=ci)
         person = cursor.fetchone()
-        cursor.execute("SELECT id_estacion FROM estacion_servicio WHERE codigo='DEMO-ES-01'")
+        cursor.execute("SELECT id_estacion FROM estacion_servicio WHERE codigo=:codigo", codigo=station_code)
         station = cursor.fetchone()
         if not person or not station:
             parser.error("Cargue los datos demo de los módulos 01 y 02 primero")
@@ -81,13 +91,13 @@ def main():
                     "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:uid,:pid)",
                     uid=uid, pid=person[0],
                 )
-            if role in ("OPERADOR", "ADMIN_ESTACION"):
+            if role in ("OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "AUDITOR"):
                 cursor.execute(
                     """INSERT INTO asignacion_estacion(id_usuario,id_estacion,fecha_inicio)
                        VALUES(:uid,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
                     uid=uid, station=station[0],
                 )
-            credentials.append((username, role, password))
+            credentials.append((ci if role == "PROPIETARIO" else username, role, password))
 
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("x", encoding="utf-8", newline="") as file:

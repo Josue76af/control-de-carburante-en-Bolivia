@@ -1,0 +1,114 @@
+import { useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api, post } from '../../services/api'
+
+type Nozzle = { id_manguera: number; codigo: string; estacion: string; saldo_estimado_l: number }
+type Quote = {
+  monto_total_bs: number; detalles: { tarifa_aplicada: string; litros: number; subtotal_bs: number }[]
+}
+type Reservation = Partial<Quote> & { codigo: string; vence_en: string; estado: string }
+type Receipt = Quote & { codigo_operacion: string; fecha_fin: string; estacion: string; operador: string; placa: string; litros_reales: number }
+const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+export default function OraclePos({ enabled }: { enabled?: boolean }) {
+  const query = useQuery({ queryKey: ['nozzles'], queryFn: () => api<Nozzle[]>('/mangueras'), enabled: !!enabled })
+  const cache = useQueryClient()
+  const [input, setInput] = useState<Record<string, FormDataEntryValue> | null>(null)
+  const [code, setCode] = useState(() => crypto.randomUUID())
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const [reservation, setReservation] = useState<Reservation | null>(null)
+  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  function reset() {
+    setInput(null); setQuote(null); setReservation(null); setReceipt(null); setError('')
+    setCode(crypto.randomUUID())
+  }
+
+  function invalidate() {
+    void cache.invalidateQueries({ queryKey: ['dashboard'] })
+    void cache.invalidateQueries({ queryKey: ['nozzles'] })
+  }
+
+  async function execute(operation: () => Promise<void>) {
+    setBusy(true); setError('')
+    try { await operation() }
+    catch (reason) { setError((reason as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  async function estimate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    await execute(async () => {
+      setQuote(await post<Quote>('/pos/estimar', fields))
+      setInput(fields)
+    })
+  }
+
+  if (!enabled) return <p className="error" role="status">El adaptador de identificación está deshabilitado. Habilite el simulador únicamente en el entorno Oracle de demostración.</p>
+  return <div className="pos">
+    <p className="demo-notice">Identificación simulada · Las operaciones se registran en la base Oracle de demostración.</p>
+    <div className="workspace-grid">
+      {!reservation && !receipt && <section className="card"><h2>Identificación y solicitud</h2>
+        <form onSubmit={estimate} onChange={() => { setInput(null); setQuote(null); setCode(crypto.randomUUID()) }}>
+          <label>CI del comprador<input name="ci" maxLength={25} required disabled={busy}/></label>
+          <label>Placa<input name="placa" maxLength={15} required disabled={busy}/></label>
+          <label>RFID<input name="rfid" maxLength={80} required disabled={busy}/></label>
+          <label>Resultado de identificación<select name="evidencia" required disabled={busy}>
+            <option value="">Seleccionar resultado</option><option value="HUELLA_SIMULADA">Huella simulada aprobada</option>
+            <option value="ALTERNATIVA_SIMULADA">Huella fallida · Identificación alternativa simulada</option>
+            <option value="NO_VERIFICADA">Identidad sin verificar</option>
+          </select></label>
+          <label>Manguera asignada<select name="id_manguera" required disabled={busy || query.isPending}>
+            <option value="">{query.isPending ? 'Consultando estaciones…' : 'Seleccionar manguera'}</option>
+            {query.data?.map(n => <option key={n.id_manguera} value={n.id_manguera}>{n.estacion} · {n.codigo} · {n.saldo_estimado_l} L</option>)}
+          </select></label>
+          <label>Litros solicitados<input name="litros" type="number" min="0.01" step="0.01" required disabled={busy}/></label>
+          <p className="hint">La capacidad nominal se comprueba sin estimar el combustible que queda en el vehículo.</p>
+          <button className="button primary" disabled={busy || !query.data?.length}>Calcular tarifa</button>
+          {query.error && <p className="error" role="alert">{query.error.message}</p>}
+        </form>
+      </section>}
+      {quote && <section className="card result">
+        <h2>{receipt ? 'Carga registrada' : reservation ? 'Carga autorizada' : 'Vista previa de tarifas'}</h2>
+        <p className="result-total">Bs {money.format(Number(quote.monto_total_bs))}</p>
+        <div className="table-wrap"><table><thead><tr><th>Tarifa</th><th>Litros</th><th>Subtotal</th></tr></thead>
+          <tbody>{quote.detalles.map(row => <tr key={row.tarifa_aplicada}><td>{row.tarifa_aplicada}</td><td>{row.litros} L</td>
+            <td>Bs {money.format(Number(row.subtotal_bs))}</td></tr>)}</tbody></table></div>
+        {!reservation && !receipt && input && <button className="button primary" disabled={busy} onClick={() => void execute(async () => {
+          const data = await post<Reservation>('/pos/autorizar', { ...input, codigo: code })
+          setReservation(data)
+          if (data.detalles && data.monto_total_bs !== undefined) setQuote({ detalles: data.detalles, monto_total_bs: data.monto_total_bs })
+        })}>Autorizar y reservar</button>}
+        {reservation && !receipt && <form onSubmit={event => {
+          event.preventDefault()
+          const liters = new FormData(event.currentTarget).get('litros')
+          if (!window.confirm('¿Registrar los litros realmente dispensados en Oracle?')) return
+          void execute(async () => {
+            const data = await post<Receipt>(`/pos/${code}/confirmar`, { litros_reales: liters })
+            setReceipt(data); setQuote(data); invalidate()
+          })
+        }}>
+          <p>Reserva {code} · vence a las {new Date(reservation.vence_en).toLocaleTimeString('es-BO', { timeZone: 'America/La_Paz' })}</p>
+          <label>Litros realmente dispensados<input name="litros" type="number" min="0.01" step="0.01" max={Number(input?.litros)} required disabled={busy}/></label>
+          <div className="actions"><button className="button primary" disabled={busy}>Confirmar carga</button>
+            <button className="button secondary" type="button" disabled={busy} onClick={() => {
+              if (!window.confirm('¿Cancelar esta reserva de carga?')) return
+              void execute(async () => { await post(`/pos/${code}/cancelar`); reset(); invalidate() })
+            }}>Cancelar reserva</button></div>
+        </form>}
+        {receipt && <>
+          <p>{receipt.estacion} · {receipt.operador}</p>
+          <p>{receipt.placa} · {receipt.litros_reales} L</p>
+          <p>{receipt.codigo_operacion} · {receipt.fecha_fin.replace('T', ' ')}</p>
+          <div className="actions"><Link className="button secondary" to={`/app/comprobantes/${encodeURIComponent(receipt.codigo_operacion)}`}>Ver comprobante</Link>
+            <button className="button primary" onClick={reset}>Nueva carga</button></div>
+        </>}
+      </section>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </div>
+}

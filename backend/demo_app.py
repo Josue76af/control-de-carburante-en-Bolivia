@@ -2,23 +2,25 @@
 
 from collections import defaultdict
 from datetime import datetime, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from math import asin, cos, radians, sin, sqrt
 from threading import RLock
 from zoneinfo import ZoneInfo
 import secrets
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, FastAPI, HTTPException, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from pydantic import BaseModel, Field
 
 
 ZONE = ZoneInfo("America/La_Paz")
 ROLES = ("PROPIETARIO", "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+ASSIGNED_STATIONS = {"OPERADOR": {1, 3, 20}, "ADMIN_ESTACION": {1}, "SUPERVISOR": {1, 3}, "AUDITOR": {1}}
 PRICES = {1: Decimal("3.70"), 2: Decimal("3.50")}
 INTERNATIONAL = {1: Decimal("8.00"), 2: Decimal("8.50")}
 signer = URLSafeTimedSerializer(secrets.token_urlsafe(32), salt="local-demo")
-app = FastAPI(title="Carburantes · vista local")
+app = FastAPI(title="SIGES-BO · demostración sintética")
+router = APIRouter()
 
 
 class RoleRequest(BaseModel):
@@ -64,6 +66,17 @@ class DemoStore:
                        "departamento": "La Paz" if number == 20 else "Cochabamba",
                        "municipio": "La Paz" if number == 20 else "Cochabamba",
                        "latitud": latitude, "longitud": longitude, "estado": "ACTIVA"}
+            regions = {
+                13: ("Chuquisaca", "Sucre", -19.04, -65.26),
+                14: ("Oruro", "Oruro", -17.96, -67.11),
+                15: ("Potosí", "Potosí", -19.58, -65.75),
+                16: ("Tarija", "Tarija", -21.53, -64.73),
+                17: ("Santa Cruz", "Santa Cruz de la Sierra", -17.78, -63.18),
+                18: ("Beni", "Trinidad", -14.83, -64.9),
+                19: ("Pando", "Cobija", -11.03, -68.77),
+            }
+            if number in regions:
+                station.update(zip(("departamento", "municipio", "latitud", "longitud"), regions[number]))
             self.stations[number] = station
             for fuel in (1, 2):
                 nozzle_id = (number - 1) * 2 + fuel
@@ -119,7 +132,7 @@ class DemoStore:
         self.alerts.append({"id_alerta": 1, "id_persona": 8, "id_vehiculo": 8,
                             "tipo": "BLOQUEO", "severidad": "ALTA",
                             "descripcion": "Escenario sintético de persona bloqueada",
-                            "estado": "PENDIENTE", "fecha_deteccion": now.isoformat()})
+                            "estado": "PENDIENTE", "fecha_deteccion": now.isoformat(), "id_estacion": 1})
         self.last_special = now - timedelta(minutes=5)
         last_record = self.by_vehicle["SIM-0007"][-1]
         if datetime.fromisoformat(last_record["fecha_fin"]).date() < monday:
@@ -154,18 +167,22 @@ def require_role(user, *roles):
         raise HTTPException(403, "Sin permiso para este perfil")
 
 
-@app.get("/api/config")
+def visible_stations(user):
+    return ASSIGNED_STATIONS.get(user["roles"][0], set(store.stations))
+
+
+@router.get("/config")
 def config():
-    return {"mode": "demo", "counts": {"propietarios": 1000, "vehiculos": 1500,
-                                      "estaciones": 20, "operaciones": len(store.history)}}
+    return {"mode": "demo", "counts": {"propietarios": len(store.people), "vehiculos": len(store.vehicles),
+                                      "estaciones": len(store.stations), "operaciones": len(store.history)}}
 
 
-@app.get("/api/health")
+@router.get("/health")
 def health():
     return {"estado": "ok", "modo": "demo"}
 
 
-@app.post("/api/demo/role")
+@router.post("/demo/role")
 def select_role(body: RoleRequest, response: Response):
     if body.role not in ROLES:
         raise HTTPException(422, "Perfil desconocido")
@@ -174,18 +191,18 @@ def select_role(body: RoleRequest, response: Response):
     return {"estado": "perfil seleccionado"}
 
 
-@app.get("/api/me")
+@router.get("/me")
 def me(user=Depends(current_user)):
     return user
 
 
-@app.post("/api/logout")
+@router.post("/logout")
 def logout(response: Response):
     response.delete_cookie("session")
     return {"estado": "sesión cerrada"}
 
 
-@app.get("/api/demo/examples")
+@router.get("/demo/examples")
 def examples(user=Depends(current_user)):
     return [
         {"placa": "SIM-0001", "escenario": "Carga válida"},
@@ -196,7 +213,7 @@ def examples(user=Depends(current_user)):
     ]
 
 
-@app.get("/api/vehiculos/{placa}")
+@router.get("/vehiculos/{placa}")
 def vehicle(placa: str, user=Depends(current_user)):
     item = store.vehicles.get(placa.upper())
     if not item or ("PROPIETARIO" in user["roles"] and item["id_persona"] != user["id_persona"]):
@@ -206,10 +223,10 @@ def vehicle(placa: str, user=Depends(current_user)):
             "persona_estado": person["estado"]}
 
 
-@app.get("/api/mangueras")
+@router.get("/mangueras")
 def nozzles(user=Depends(current_user)):
     require_role(user, "OPERADOR")
-    return list(store.nozzles.values())
+    return [item for item in store.nozzles.values() if item["id_estacion"] in visible_stations(user)]
 
 
 def distance_km(first, second):
@@ -229,6 +246,8 @@ def evaluate(body: LoadRequest, user):
         raise HTTPException(404, "Vehículo no encontrado")
     if not nozzle:
         raise HTTPException(422, "Manguera inexistente")
+    if nozzle["id_estacion"] not in visible_stations(user):
+        raise HTTPException(403, "La estación no está asignada")
     person = store.people[vehicle["id_persona"]]
     if person["estado"] != "ACTIVO" or vehicle["id_persona"] == 8:
         raise HTTPException(422, "Persona con bloqueo vigente")
@@ -242,11 +261,11 @@ def evaluate(body: LoadRequest, user):
         raise HTTPException(422, "Manguera inactiva")
     if body.litros > nozzle["saldo_estimado_l"]:
         raise HTTPException(422, "Inventario insuficiente")
+    risk = False
     if vehicle["placa"] == "SIM-0007" and nozzle["id_estacion"] != 20:
         hours = (datetime.now(ZONE) - store.last_special).total_seconds() / 3600
         kilometers = distance_km(store.stations[20], store.stations[nozzle["id_estacion"]])
-        if kilometers > 180 * hours:
-            raise HTTPException(422, "Viaje geográficamente imposible")
+        risk = kilometers > 120 * hours
     remaining = max(Decimal("0"), Decimal("30") - store.quota[vehicle["id_persona"]])
     subsidized = min(body.litros, remaining)
     international = body.litros - subsidized
@@ -255,10 +274,12 @@ def evaluate(body: LoadRequest, user):
                                  ("INTERNACIONAL", international, INTERNATIONAL[vehicle["id_combustible"]])):
         if amount:
             details.append({"tarifa_aplicada": label, "litros": amount,
-                            "precio_unitario_bs": price, "subtotal_bs": amount * price})
+                            "precio_unitario_bs": price,
+                            "subtotal_bs": (amount * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)})
     return {"monto_total_bs": sum((entry["subtotal_bs"] for entry in details), Decimal("0")),
             "detalles": details, "validaciones": ["Vehículo", "Habilitación", "Bloqueos",
-            "Operador", "Inventario", "Cupo y tarifas"], "subsidized": subsidized,
+            "Operador", "Inventario", "Cupo y tarifas"] + (["Trayecto para revisión humana"] if risk else []),
+            "subsidized": subsidized, "risk": risk,
             "vehicle": vehicle, "nozzle": nozzle}
 
 
@@ -266,14 +287,15 @@ def public_result(result):
     return {key: result[key] for key in ("monto_total_bs", "detalles", "validaciones")}
 
 
-@app.post("/api/cargas/simular")
+@router.post("/cargas/simular")
 def simulate(body: LoadRequest, user=Depends(current_user)):
     with store.lock:
         return {"aprobada": True, **public_result(evaluate(body, user))}
 
 
-@app.post("/api/cargas/confirmar")
+@router.post("/cargas/confirmar")
 def confirm(body: LoadRequest, user=Depends(current_user)):
+    require_role(user, "OPERADOR")
     with store.lock:
         request_key = (body.placa.upper(), body.id_manguera, body.litros,
                        body.biometria_simulada)
@@ -296,6 +318,11 @@ def confirm(body: LoadRequest, user=Depends(current_user)):
         store.by_vehicle[vehicle["placa"]].append(record)
         store.quota[vehicle["id_persona"]] += result["subsidized"]
         nozzle["saldo_estimado_l"] -= body.litros
+        if result["risk"]:
+            store.alerts.append({"id_alerta": len(store.alerts) + 1, "id_persona": vehicle["id_persona"],
+                                 "id_vehiculo": vehicle["id_vehiculo"], "id_estacion": nozzle["id_estacion"],
+                                 "tipo": "TRAYECTO_INCOMPATIBLE", "severidad": "ALTA", "estado": "PENDIENTE",
+                                 "descripcion": "Evaluación académica para revisión del trayecto", "fecha_deteccion": now.isoformat()})
         store.audit.append({"id_auditoria": len(store.audit) + 1,
                             "id_usuario": user["id_usuario"], "accion": "INSERT",
                             "objeto": "CARGA_COMBUSTIBLE", "id_registro": str(load_id),
@@ -305,14 +332,14 @@ def confirm(body: LoadRequest, user=Depends(current_user)):
         return {"confirmada": True, **response}
 
 
-@app.get("/api/propietario/vehiculos")
+@router.get("/propietario/vehiculos")
 def owner_vehicles(user=Depends(current_user)):
     require_role(user, "PROPIETARIO")
     return [{**vehicle, "combustible": "Gasolina" if vehicle["id_combustible"] == 1 else "Diésel"}
             for vehicle in store.vehicles_by_owner[user["id_persona"]]]
 
 
-@app.get("/api/propietario/cupo")
+@router.get("/propietario/cupo")
 def owner_quota(user=Depends(current_user)):
     require_role(user, "PROPIETARIO")
     consumed = store.quota[user["id_persona"]]
@@ -320,22 +347,21 @@ def owner_quota(user=Depends(current_user)):
             "litros_disponibles": max(Decimal("0"), Decimal("30") - consumed)}
 
 
-@app.get("/api/propietario/historial")
+@router.get("/propietario/historial")
 def owner_history(user=Depends(current_user)):
     require_role(user, "PROPIETARIO")
     return list(reversed(store.by_owner[user["id_persona"]][-100:]))
 
 
-@app.get("/api/estaciones")
+@router.get("/estaciones")
 def stations(user=Depends(current_user)):
-    require_role(user, "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
-    return list(store.stations.values())
+    return [item for item in store.stations.values() if item["id_estacion"] in visible_stations(user)]
 
 
-@app.get("/api/inventario")
+@router.get("/inventario")
 def inventory(user=Depends(current_user)):
-    require_role(user, "ADMIN_ESTACION", "ADMIN_CENTRAL", "AUDITOR")
-    station_ids = {1} if "ADMIN_ESTACION" in user["roles"] else set(store.stations)
+    require_role(user, "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+    station_ids = visible_stations(user)
     return [{"id_tanque": item["id_manguera"], "estacion": item["estacion"],
              "codigo": item["codigo"], "combustible": "Gasolina" if item["id_combustible"] == 1 else "Diésel",
              "saldo_estimado_l": item["saldo_estimado_l"], "capacidad_max_l": item["capacidad_max_l"],
@@ -343,15 +369,54 @@ def inventory(user=Depends(current_user)):
             for item in store.nozzles.values() if item["id_estacion"] in station_ids]
 
 
-@app.get("/api/alertas")
+@router.get("/alertas")
 def alerts(user=Depends(current_user)):
-    require_role(user, "PROPIETARIO", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
+    require_role(user, "PROPIETARIO", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
     if "PROPIETARIO" in user["roles"]:
         return [item for item in store.alerts if item["id_persona"] == user["id_persona"]]
-    return store.alerts
+    return [item for item in store.alerts if item["id_estacion"] in visible_stations(user)]
 
 
-@app.get("/api/auditoria")
+@router.get("/auditoria")
 def audit(user=Depends(current_user)):
     require_role(user, "AUDITOR", "ADMIN_CENTRAL")
     return list(reversed(store.audit[-100:]))
+
+
+@router.get("/resumen")
+def summary(user=Depends(current_user)):
+    today = datetime.now(ZONE).date()
+    first = today - timedelta(days=6)
+    role = user["roles"][0]
+    indicators = []
+    daily = defaultdict(lambda: Decimal("0"))
+    total, amount = 0, Decimal("0")
+    with store.lock:
+        if role == "PROPIETARIO":
+            records = store.by_owner[user["id_persona"]]
+            balance = max(Decimal("0"), Decimal("30") - store.quota[user["id_persona"]])
+            indicators.append({"titulo": "Saldo del cupo semanal", "valor": balance, "unidad": "L"})
+        else:
+            stations = visible_stations(user)
+            records = (record for record in store.history if record["id_estacion"] in stations)
+            indicators.append({"titulo": "Estaciones activas", "valor": sum(
+                store.stations[station_id]["estado"] == "ACTIVA" for station_id in stations
+            )})
+        for row in records:
+            date = datetime.fromisoformat(row["fecha_fin"]).astimezone(ZONE).date()
+            if first <= date <= today:
+                daily[date.isoformat()] += row["litros_reales"]
+                total += 1
+                amount += row["monto_total_bs"]
+    indicators.extend([
+        {"titulo": "Cargas completadas en 7 días", "valor": total},
+        {"titulo": "Litros despachados en 7 días", "valor": sum(daily.values()), "unidad": "L"},
+        {"titulo": "Monto en 7 días", "valor": amount, "unidad": "Bs"},
+    ])
+    return {"indicadores": indicators, "serie": [
+        {"fecha": date, "litros": liters} for date, liters in sorted(daily.items())
+    ]}
+
+
+app.include_router(router, prefix="/api/v1")
+app.include_router(router, prefix="/api", include_in_schema=False)

@@ -1,8 +1,32 @@
+{
+	servers {
+		trusted_proxies static {$SIGES_PROXY_IP:127.0.0.1}
+		trusted_proxies_strict
+	}
+}
+
 :80 {
-    root * /srv
-    handle /api/* {
-        reverse_proxy backend:8000
-    }
-    try_files {path} /index.html
-    file_server
+	root * /srv
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			@unavailable status 502 504
+			handle_response @unavailable {
+				header Content-Type application/json
+				header Cache-Control no-store
+				respond `{"detail":"Servicio temporalmente interrumpido"}` 503
+			}
+		}
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
 }

@@ -1,6 +1,7 @@
 """Crea una cuenta web con contraseña ingresada de forma privada."""
 import argparse
 import getpass
+from pathlib import Path
 
 import oracledb
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -8,7 +9,7 @@ from pwdlib import PasswordHash
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", extra="ignore")
     oracle_admin_user: str
     oracle_admin_password: str
     oracle_dsn: str
@@ -19,6 +20,7 @@ parser.add_argument("usuario")
 parser.add_argument("nombre")
 parser.add_argument("rol", choices=["PROPIETARIO", "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"])
 parser.add_argument("--persona", type=int)
+parser.add_argument("--correo", help="Dirección para la recuperación de la cuenta.")
 args = parser.parse_args()
 if (args.rol == "PROPIETARIO") != (args.persona is not None):
     parser.error("El propietario requiere --persona y otros roles no lo admiten")
@@ -34,9 +36,10 @@ with oracledb.connect(user=settings.oracle_admin_user, password=settings.oracle_
     if role is None:
         parser.error("Falta el rol en Oracle. Aplique la migración 001")
     cursor.execute(
-        """INSERT INTO usuario_sistema(usuario,nombre_completo,hash_credencial)
-           VALUES(:usuario,:nombre,:hash) RETURNING id_usuario INTO :id_usuario""",
+        """INSERT INTO usuario_sistema(usuario,nombre_completo,hash_credencial,correo)
+           VALUES(:usuario,:nombre,:hash,:correo) RETURNING id_usuario INTO :id_usuario""",
         usuario=args.usuario.lower(), nombre=args.nombre,
+        correo=args.correo,
         hash=PasswordHash.recommended().hash(password),
         id_usuario=(user_id := cursor.var(oracledb.NUMBER)),
     )

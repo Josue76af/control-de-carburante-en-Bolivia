@@ -8,15 +8,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
-    oracle_user: str
-    oracle_password: str
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", extra="ignore")
+    oracle_admin_user: str = "CARBURANTES"
+    oracle_admin_password: str = ""
     oracle_dsn: str
 
 
 settings = Settings()
-if not settings.oracle_password:
-    raise SystemExit("Complete ORACLE_PASSWORD en .env antes de comprobar Oracle")
+if not settings.oracle_admin_password:
+    raise SystemExit("Complete ORACLE_ADMIN_PASSWORD en .env antes de comprobar Oracle")
 
 database_dir = Path(__file__).resolve().parent.parent / "database"
 expected = set()
@@ -26,8 +26,8 @@ for script in database_dir.glob("modulo_*/**/*.sql"):
 expected = {name.upper() for name in expected}
 
 with oracledb.connect(
-    user=settings.oracle_user,
-    password=settings.oracle_password,
+    user=settings.oracle_admin_user,
+    password=settings.oracle_admin_password,
     dsn=settings.oracle_dsn,
 ) as db:
     cursor = db.cursor()

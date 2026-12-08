@@ -1,0 +1,25 @@
+services:
+  frontend:
+    ports: !reset []
+    environment:
+      SIGES_PROXY_IP: ${SIGES_PROXY_IP:-172.29.243.11}
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?Indique el dominio público}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      web_private:
+        ipv4_address: ${SIGES_PROXY_IP:-172.29.243.11}
+    depends_on: [frontend]
+volumes:
+  caddy_data:
+  caddy_config:

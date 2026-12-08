@@ -70,4 +70,5 @@ def test_invalid_scenarios(client):
     assert blocked.status_code == 422
     assert inactive.status_code == 422
     assert incompatible.status_code == 422
-    assert impossible.status_code == 422
+    assert impossible.status_code == 200
+    assert "Trayecto para revisión humana" in impossible.json()["validaciones"]

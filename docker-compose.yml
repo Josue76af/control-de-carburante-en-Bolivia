@@ -1,0 +1,41 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      ORACLE_USER: ${ORACLE_USER:-CARBURANTES_API}
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:?Configure la contraseña Oracle}
+      ORACLE_DSN: ${ORACLE_DSN:-oracle-free:1521/FREEPDB1}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      ORACLE_SIMULATION_ENABLED: ${ORACLE_SIMULATION_ENABLED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SENDER: ${SMTP_SENDER:-}
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PRIVATE_IP:-172.29.243.10}
+    restart: unless-stopped
+    networks: [oracle_private, web_private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=6)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    networks:
+      web_private:
+        ipv4_address: ${FRONTEND_PRIVATE_IP:-172.29.243.10}
+    depends_on: [backend]
+networks:
+  web_private:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${WEB_DOCKER_SUBNET:-172.29.243.0/24}
+  oracle_private:
+    external: true
+    name: ${ORACLE_DOCKER_NETWORK:?Indique la red privada existente de Oracle}

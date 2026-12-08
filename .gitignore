@@ -15,5 +15,7 @@ dist/
 *.tsbuildinfo
 *.pyc
 node_modules/
+test-results/
+playwright-report/
 target/
 build/

@@ -1,34 +1,28 @@
-# Sistema de Control de Carburantes en Bolivia
+# SIGES-BO
 
-La aplicación web local usa React y FastAPI. La vista local con datos sintéticos
-permite explorarla sin contraseña. El modo conectado utiliza el esquema Oracle
-`CARBURANTES`. Consulte [la guía de ejecución local](docs/ejecucion_local.md)
-para iniciar cualquiera de los dos modos. El estado verificado está en
-[docs/web_estado.md](docs/web_estado.md).
+**Sistema de Gestión de Estaciones de Servicio – Bolivia**
 
-Proyecto final de **Taller de Base de Datos**  usando Oracle Database, Docker y Cloud.
+Gestión inteligente. Control transparente.
 
+Proyecto académico de **DEVAST × Universidad Mayor de San Simón**. SIGES-BO es independiente de las instituciones gubernamentales.
 
-## Ejecución en un esquema nuevo Oracle
+## Ejecutar el proyecto
 
-Desde SQL Developer (F5), SQLcl o SQL*Plus:
+- [Instalación local y conexión Oracle](docs/ejecucion_local.md)
+- [Guía de demostración](docs/demostracion.md)
+- [Preparación de EC2 y HTTPS](docs/despliegue-aws.md)
+- [Estado de implementación y resultados](docs/web_estado.md)
 
-```sql
-@database/modulo_01/00_instalar_modulo.sql
-@database/modulo_01/01_cargar_datos_demo.sql
-@database/modulo_01/02_ejecutar_pruebas.sql
-```
+La demostración inmediata funciona en `http://127.0.0.1:5173` con datos sintéticos regenerados al reiniciar el servidor. El modo Oracle usa `FREEPDB1`, el esquema `CARBURANTES` y la cuenta `CARBURANTES_API`.
 
-Los comandos con `@` requieren situarse en la raíz del repositorio o introducir rutas absolutas. Dentro de los archivos, `@@` carga scripts relativos al archivo llamador. Ejecutar **una sola vez** sobre un esquema vacío. Los scripts de demo contienen únicamente información sintética.
+## Diseño y reglas
 
-> Importante: estas tablas implementan restricciones básicas. Reglas como máximo configurable de vehículos habilitados y consumo concurrente de cupos se implementarán posteriormente mediante PL/SQL y lógica transaccional. No se requieren ni almacenan huellas reales.
+- [Auditoría técnica inicial](docs/auditoria-tecnica.md)
+- [Arquitectura y decisiones de datos](docs/arquitectura.md)
+- [Modelo entidad-relación con las migraciones](docs/ER_siges_bo.mmd)
+- [Matriz de permisos](docs/permisos.md)
+- [Contratos y procedimientos de la API](docs/api.md)
+- [Matriz de reglas de negocio](docs/trazabilidad.md)
+- [Casos de prueba y evidencia](docs/pruebas.md)
 
-## Proceso de GitHub
-
-1. Un integrante crea el repositorio e invita a los otros dos como colaboradores. **Sube inicialmente solo el paquete BASE**, no el paquete completo, para que las aportaciones se integren mediante tres PR distintos.
-2. Cada persona usa **su propia cuenta GitHub**, configura su nombre/email Git y crea una rama de funcionalidad.
-3. Cada una añade solamente sus propios scripts, datos de prueba, consultas y documentación.
-4. Crea un pull request hacia `main` para que otra persona revise el código.
-5. Integrar primero **Integrante 1**, luego **Integrante 2**, luego **Integrante 3** (dependencias de claves foráneas).
-6. Ejecutar los tres scripts de instalación/datos/pruebas sobre Oracle para validar integración.
-
+`frontend` contiene React, TypeScript y Vite. `backend` contiene la API FastAPI modular y la demostración local. `database` conserva los cuatro módulos históricos, las migraciones de aplicación y las semillas Oracle. `deploy` contiene la configuración de HTTPS para AWS.

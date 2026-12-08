@@ -1,67 +1,70 @@
-from contextlib import contextmanager
 from decimal import Decimal
+import logging
 import re
-import time
 
 import oracledb
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from pwdlib import PasswordHash
 
+from app.core.access import require_roles, station_scope
+from app.core.settings import settings
+from app.database.oracle import connection, rows
+from app.modules import administracion, auth, consultas, operaciones, reportes, reservas
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
-    oracle_user: str
-    oracle_password: str
-    oracle_dsn: str
-    session_secret: str
-    allowed_origin: str = "http://localhost:5173"
-    secure_cookies: bool = False
-
-
-settings = Settings()
-password_hash = PasswordHash.recommended()
-signer = URLSafeTimedSerializer(settings.session_secret, salt="carburantes-session")
-pool = oracledb.create_pool(
-    user=settings.oracle_user,
-    password=settings.oracle_password,
-    dsn=settings.oracle_dsn,
-    min=1,
-    max=4,
-    increment=1,
-)
-app = FastAPI(title="Control de carburantes")
+app = FastAPI(title="SIGES-BO", version="1.0", docs_url="/api/docs",
+              openapi_url="/api/openapi.json", redoc_url=None)
+router = APIRouter()
+current_user = auth.current_user
+logger = logging.getLogger(__name__)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[settings.allowed_origin],
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    CORSMiddleware, allow_origins=[settings.allowed_origin],
+    allow_credentials=True, allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
-failed_logins: dict[str, tuple[int, float]] = {}
 
 
-@contextmanager
-def connection():
-    with pool.acquire() as db:
-        try:
-            db.cursor().execute("ALTER SESSION SET CURRENT_SCHEMA = CARBURANTES")
-            yield db
-        finally:
-            db.rollback()
+@app.middleware("http")
+async def origin_and_cache(request: Request, next_handler):
+    if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if (origin is not None and origin.rstrip("/") != settings.allowed_origin.rstrip("/")
+                or request.headers.get("sec-fetch-site") == "cross-site"):
+            return JSONResponse({"detail": "Origen de solicitud no permitido"}, status_code=403)
+    response = await next_handler(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
-def rows(cursor):
-    names = [column.name.lower() for column in cursor.description]
-    return [dict(zip(names, row)) for row in cursor]
+@app.exception_handler(oracledb.Error)
+async def database_unavailable(request: Request, error: oracledb.Error):
+    code = getattr(error.args[0], "full_code", "ORACLE")
+    logger.error("Fallo de base de datos %s en %s %s", code, request.method, request.url.path)
+    return JSONResponse({"detail": "Servicio Oracle no disponible"}, status_code=503)
 
 
-class LoginRequest(BaseModel):
-    usuario: str = Field(min_length=1, max_length=60)
-    clave: str = Field(min_length=1, max_length=256)
+def operator(user=Depends(current_user)):
+    require_roles(user, "OPERADOR")
+    return user
+
+
+@router.get("/health")
+def health():
+    with connection() as db:
+        db.cursor().execute("SELECT 1 FROM dual")
+    return {"estado": "ok"}
+
+
+@router.get("/config")
+def config():
+    return {"mode": "oracle", "biometria_simulada": settings.oracle_simulation_enabled}
+
+
+@router.get("/me")
+def me(user=Depends(current_user)):
+    return user
 
 
 class LoadRequest(BaseModel):
@@ -72,115 +75,29 @@ class LoadRequest(BaseModel):
     codigo_operacion: str = Field(min_length=8, max_length=80)
 
 
-def current_user(session: str | None = Cookie(default=None)):
-    if not session:
-        raise HTTPException(401, "Inicie sesión")
-    try:
-        user_id = signer.loads(session, max_age=8 * 3600)
-    except (BadSignature, SignatureExpired):
-        raise HTTPException(401, "Sesión vencida") from None
-    with connection() as db:
-        cursor = db.cursor()
-        cursor.execute(
-            """SELECT u.id_usuario, u.usuario, u.nombre_completo, u.estado,
-                      v.id_persona
-                 FROM usuario_sistema u
-                 LEFT JOIN web_usuario_persona v ON v.id_usuario = u.id_usuario
-                WHERE u.id_usuario = :user_id""",
-            user_id=user_id,
-        )
-        user = rows(cursor)
-        if not user or user[0]["estado"] != "ACTIVO":
-            raise HTTPException(401, "Cuenta inactiva")
-        cursor.execute(
-            """SELECT r.nombre FROM rol r JOIN usuario_rol ur ON ur.id_rol = r.id_rol
-                WHERE ur.id_usuario = :user_id""",
-            user_id=user_id,
-        )
-        user[0]["roles"] = [row[0] for row in cursor]
-        return user[0]
-
-
-def operator(user=Depends(current_user)):
-    if "OPERADOR" not in user["roles"]:
-        raise HTTPException(403, "Se requiere el rol OPERADOR")
-    return user
-
-
-def require_roles(user, *roles):
-    if not set(roles).intersection(user["roles"]):
-        raise HTTPException(403, "Sin permiso para consultar esta sección")
-
-
-@app.get("/api/health")
-def health():
-    with connection() as db:
-        db.cursor().execute("SELECT 1 FROM dual")
-    return {"estado": "ok"}
-
-
-@app.get("/api/config")
-def config():
-    return {"mode": "oracle"}
-
-
-@app.post("/api/login")
-def login(body: LoginRequest, response: Response):
-    username = body.usuario.strip().lower()
-    attempts, blocked_until = failed_logins.get(username, (0, 0))
-    if blocked_until > time.monotonic():
-        raise HTTPException(429, "Demasiados intentos. Espere cinco minutos")
-    if blocked_until:
-        attempts = 0
-    with connection() as db:
-        cursor = db.cursor()
-        cursor.execute(
-            """SELECT id_usuario, hash_credencial FROM usuario_sistema
-                WHERE lower(usuario) = :username AND estado = 'ACTIVO'""",
-            username=username,
-        )
-        result = cursor.fetchone()
-    valid = False
-    if result and result[1].startswith("$argon2"):
-        valid = password_hash.verify(body.clave, result[1])
-    if not valid:
-        attempts += 1
-        failed_logins[username] = (attempts, time.monotonic() + 300 if attempts >= 5 else 0)
-        raise HTTPException(401, "Credenciales inválidas")
-    failed_logins.pop(username, None)
-    response.set_cookie(
-        "session", signer.dumps(int(result[0])), max_age=8 * 3600,
-        httponly=True, secure=settings.secure_cookies, samesite="lax",
-    )
-    return {"estado": "autenticado"}
-
-
-@app.post("/api/logout")
-def logout(response: Response):
-    response.delete_cookie("session")
-    return {"estado": "sesión cerrada"}
-
-
-@app.get("/api/me")
-def me(user=Depends(current_user)):
-    return user
-
-
-@app.get("/api/vehiculos/{placa}")
+@router.get("/vehiculos/{placa}")
 def vehicle(placa: str, user=Depends(current_user)):
     if len(placa) > 15:
         raise HTTPException(422, "Placa inválida")
     allowed = {"OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"}
     if not allowed.intersection(user["roles"]) and "PROPIETARIO" not in user["roles"]:
         raise HTTPException(403, "Sin permiso")
+    role = user["roles"][0]
+    scope, params = "1=1", {}
+    if role == "OPERADOR":
+        assigned, params = station_scope(user, "e.id_estacion")
+        scope = f"EXISTS (SELECT 1 FROM estacion_servicio e WHERE e.estado='ACTIVA' AND {assigned})"
+    elif role in {"ADMIN_ESTACION", "SUPERVISOR", "AUDITOR"}:
+        assigned, params = station_scope(user, "s.id_estacion")
+        scope = f"EXISTS (SELECT 1 FROM solicitud_carga s WHERE s.id_vehiculo=v.id_vehiculo AND {assigned})"
     with connection() as db:
         cursor = db.cursor()
         cursor.execute(
-            """SELECT v.id_vehiculo, v.placa, v.estado, v.capacidad_tanque_l,
+            f"""SELECT v.id_vehiculo, v.placa, v.estado, v.capacidad_tanque_l,
                       v.id_combustible, v.id_persona, p.nombres, p.apellidos, p.estado AS persona_estado
                  FROM vehiculo v JOIN persona p ON p.id_persona = v.id_persona
-                WHERE upper(v.placa) = upper(:placa)""",
-            placa=placa,
+                WHERE upper(v.placa) = upper(:placa) AND {scope}""",
+            placa=placa, **params,
         )
         result = rows(cursor)
     if not result or ("PROPIETARIO" in user["roles"] and not allowed.intersection(user["roles"])
@@ -189,18 +106,21 @@ def vehicle(placa: str, user=Depends(current_user)):
     return result[0]
 
 
-@app.get("/api/mangueras")
+@router.get("/mangueras")
 def nozzles(user=Depends(operator)):
     with connection() as db:
         cursor = db.cursor()
         cursor.execute(
-            """SELECT m.id_manguera, m.codigo, e.nombre AS estacion, e.id_estacion,
+            """SELECT DISTINCT m.id_manguera, m.codigo, e.nombre AS estacion, e.id_estacion,
                       t.saldo_estimado_l, t.id_combustible
                  FROM manguera m JOIN surtidor s ON s.id_surtidor=m.id_surtidor
                  JOIN tanque_estacion t ON t.id_tanque=m.id_tanque
                  JOIN estacion_servicio e ON e.id_estacion=s.id_estacion
                  JOIN asignacion_estacion a ON a.id_estacion=e.id_estacion
                 WHERE a.id_usuario=:user_id
+                  AND e.estado='ACTIVA' AND s.estado='ACTIVO'
+                  AND t.estado='ACTIVO' AND m.estado='ACTIVA'
+                  AND t.id_estacion=e.id_estacion
                   AND a.fecha_inicio<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
                   AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))
                 ORDER BY e.nombre, m.codigo""",
@@ -209,7 +129,7 @@ def nozzles(user=Depends(operator)):
         return rows(cursor)
 
 
-@app.get("/api/propietario/vehiculos")
+@router.get("/propietario/vehiculos")
 def owner_vehicles(user=Depends(current_user)):
     require_roles(user, "PROPIETARIO")
     if user["id_persona"] is None:
@@ -218,7 +138,12 @@ def owner_vehicles(user=Depends(current_user)):
         cursor = db.cursor()
         cursor.execute(
             """SELECT v.id_vehiculo, v.placa, v.tipo_vehiculo, v.marca,
-                      v.modelo, v.estado, v.capacidad_tanque_l, t.nombre AS combustible
+                      v.modelo, v.estado, v.capacidad_tanque_l, t.nombre AS combustible,
+                      CASE WHEN EXISTS (SELECT 1 FROM habilitacion_vehiculo h
+                          WHERE h.id_persona=v.id_persona AND h.id_vehiculo=v.id_vehiculo
+                            AND h.habilitado_desde<=CAST(SYSTIMESTAMP AS TIMESTAMP)
+                            AND (h.habilitado_hasta IS NULL OR h.habilitado_hasta>CAST(SYSTIMESTAMP AS TIMESTAMP)))
+                        THEN 'VIGENTE' ELSE 'SIN HABILITACIÓN' END AS subvencion
                  FROM vehiculo v JOIN tipo_combustible t
                    ON t.id_combustible=v.id_combustible
                 WHERE v.id_persona=:persona ORDER BY v.placa""",
@@ -227,7 +152,7 @@ def owner_vehicles(user=Depends(current_user)):
         return rows(cursor)
 
 
-@app.get("/api/propietario/cupo")
+@router.get("/propietario/cupo")
 def owner_quota(user=Depends(current_user)):
     require_roles(user, "PROPIETARIO")
     if user["id_persona"] is None:
@@ -262,7 +187,7 @@ def owner_quota(user=Depends(current_user)):
                 "litros_disponibles": policy[0]}
 
 
-@app.get("/api/propietario/historial")
+@router.get("/propietario/historial")
 def owner_history(user=Depends(current_user)):
     require_roles(user, "PROPIETARIO")
     if user["id_persona"] is None:
@@ -286,91 +211,9 @@ def owner_history(user=Depends(current_user)):
         return rows(cursor)
 
 
-@app.get("/api/estaciones")
-def stations(user=Depends(current_user)):
-    require_roles(user, "OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
-    with connection() as db:
-        cursor = db.cursor()
-        cursor.execute(
-            """SELECT id_estacion, codigo, nombre, departamento, municipio,
-                      estado, latitud, longitud
-                 FROM estacion_servicio ORDER BY nombre"""
-        )
-        return rows(cursor)
-
-
-@app.get("/api/inventario")
-def inventory(user=Depends(current_user)):
-    require_roles(user, "ADMIN_ESTACION", "ADMIN_CENTRAL", "AUDITOR")
-    with connection() as db:
-        cursor = db.cursor()
-        if "ADMIN_ESTACION" in user["roles"] and "ADMIN_CENTRAL" not in user["roles"] and "AUDITOR" not in user["roles"]:
-            cursor.execute(
-                """SELECT t.id_tanque, e.nombre AS estacion, t.codigo,
-                          f.nombre AS combustible, t.saldo_estimado_l,
-                          t.capacidad_max_l, t.estado
-                     FROM tanque_estacion t
-                     JOIN estacion_servicio e ON e.id_estacion=t.id_estacion
-                     JOIN tipo_combustible f ON f.id_combustible=t.id_combustible
-                    WHERE EXISTS (
-                      SELECT 1 FROM asignacion_estacion a
-                       WHERE a.id_usuario=:user_id AND a.id_estacion=t.id_estacion
-                         AND a.fecha_inicio<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
-                         AND (a.fecha_fin IS NULL OR a.fecha_fin>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))))
-                    ORDER BY e.nombre, t.codigo""",
-                user_id=user["id_usuario"],
-            )
-        else:
-            cursor.execute(
-                """SELECT t.id_tanque, e.nombre AS estacion, t.codigo,
-                          f.nombre AS combustible, t.saldo_estimado_l,
-                          t.capacidad_max_l, t.estado
-                     FROM tanque_estacion t
-                     JOIN estacion_servicio e ON e.id_estacion=t.id_estacion
-                     JOIN tipo_combustible f ON f.id_combustible=t.id_combustible
-                    ORDER BY e.nombre, t.codigo"""
-            )
-        return rows(cursor)
-
-
-@app.get("/api/alertas")
-def alerts(user=Depends(current_user)):
-    require_roles(user, "PROPIETARIO", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR")
-    with connection() as db:
-        cursor = db.cursor()
-        if "PROPIETARIO" in user["roles"] and not set(user["roles"]).intersection({"SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"}):
-            cursor.execute(
-                """SELECT * FROM (SELECT id_alerta, tipo, severidad,
-                          descripcion, estado, fecha_deteccion
-                     FROM alerta WHERE id_persona=:persona
-                       OR id_vehiculo IN (SELECT id_vehiculo FROM vehiculo WHERE id_persona=:persona)
-                    ORDER BY fecha_deteccion DESC) WHERE ROWNUM<=100""",
-                persona=user["id_persona"],
-            )
-        else:
-            cursor.execute(
-                """SELECT * FROM (SELECT id_alerta, tipo, severidad,
-                          descripcion, estado, fecha_deteccion
-                     FROM alerta ORDER BY fecha_deteccion DESC) WHERE ROWNUM<=100"""
-            )
-        return rows(cursor)
-
-
-@app.get("/api/auditoria")
-def audit(user=Depends(current_user)):
-    require_roles(user, "AUDITOR", "ADMIN_CENTRAL")
-    with connection() as db:
-        cursor = db.cursor()
-        cursor.execute(
-            """SELECT * FROM (SELECT id_auditoria, id_usuario, accion, objeto,
-                      id_registro, fecha_hora
-                 FROM auditoria_funcional ORDER BY fecha_hora DESC)
-                WHERE ROWNUM<=100"""
-        )
-        return rows(cursor)
-
-
 def execute_load(db, body: LoadRequest, user):
+    if not settings.oracle_simulation_enabled:
+        raise HTTPException(503, "El adaptador biométrico de demostración está deshabilitado")
     version = db.cursor()
     version.execute("SELECT COUNT(*) FROM web_schema_version WHERE version_num=2")
     if version.fetchone()[0] != 1:
@@ -418,7 +261,7 @@ def execute_load(db, body: LoadRequest, user):
             "Operador", "Inventario", "Cupo y tarifas"]}
 
 
-@app.post("/api/cargas/simular")
+@router.post("/cargas/simular")
 def simulate(body: LoadRequest, user=Depends(operator)):
     with connection() as db:
         result = execute_load(db, body, user)
@@ -426,20 +269,16 @@ def simulate(body: LoadRequest, user=Depends(operator)):
                 "detalles": result["detalles"], "validaciones": result["validaciones"]}
 
 
-@app.post("/api/cargas/confirmar")
-def confirm(body: LoadRequest, user=Depends(operator)):
-    with connection() as db:
-        cursor = db.cursor()
-        cursor.execute("SELECT COUNT(*) FROM web_schema_version WHERE version_num=3")
-        if cursor.fetchone()[0] != 1:
-            raise HTTPException(503, "Confirmación pendiente de controles de anomalías y pruebas en Oracle")
-        result = execute_load(db, body, user)
-        cursor.execute(
-            """INSERT INTO auditoria_funcional
-               (id_usuario, usuario_bd, accion, objeto, id_registro, valor_despues)
-               VALUES (:user_id, USER, 'INSERT', 'CARGA_COMBUSTIBLE', :load_id, :detail)""",
-            user_id=user["id_usuario"], load_id=str(result["id_carga"]),
-            detail=f"Placa {body.placa.upper()}, {body.litros} litros",
-        )
-        db.commit()
-        return {"confirmada": True, **result}
+@router.post("/cargas/confirmar")
+def confirm(user=Depends(operator)):
+    raise HTTPException(503, "Confirmación pendiente de identificación y reserva transaccional")
+
+
+router.include_router(auth.router)
+router.include_router(consultas.router)
+router.include_router(operaciones.router)
+router.include_router(reservas.router)
+router.include_router(reportes.router)
+router.include_router(administracion.router)
+app.include_router(router, prefix="/api/v1")
+app.include_router(router, prefix="/api", include_in_schema=False)
