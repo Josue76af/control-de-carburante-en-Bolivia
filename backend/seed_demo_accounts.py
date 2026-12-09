@@ -83,19 +83,19 @@ def main():
             uid = int(user_id.getvalue()[0])
             cursor.execute(
                 """INSERT INTO usuario_rol(id_usuario,id_rol)
-                   SELECT :uid,id_rol FROM rol WHERE nombre=:role""",
-                uid=uid, role=role,
+                   SELECT :account_id,id_rol FROM rol WHERE nombre=:role""",
+                account_id=uid, role=role,
             )
             if role == "PROPIETARIO":
                 cursor.execute(
-                    "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:uid,:pid)",
-                    uid=uid, pid=person[0],
+                    "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:account_id,:pid)",
+                    account_id=uid, pid=person[0],
                 )
             if role in ("OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "AUDITOR"):
                 cursor.execute(
                     """INSERT INTO asignacion_estacion(id_usuario,id_estacion,fecha_inicio)
-                       VALUES(:uid,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
-                    uid=uid, station=station[0],
+                       VALUES(:account_id,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
+                    account_id=uid, station=station[0],
                 )
             credentials.append((ci if role == "PROPIETARIO" else username, role, password))
 

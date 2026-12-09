@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from app.core.access import operation_scope, owner_id, require_roles, station_scope
 from app.database.oracle import connection, rows
 from app.modules.consultas import User
+from app.modules.indicadores import consulta_indicador
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
 ZONE = ZoneInfo("America/La_Paz")
@@ -47,13 +48,18 @@ REPORTS = {
     "consumo": aggregate("Consumo nacional de carburantes", ""),
     "departamentos": aggregate("Consumo por departamento", "e.departamento"),
     "estaciones": aggregate("Consumo por estación", "e.codigo || ' · ' || e.nombre"),
+    "categorias": aggregate("Consumo por categoría vehicular","v.tipo_vehiculo",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
+    "cilindradas": aggregate("Consumo por cilindrada (cc)","NVL(TO_CHAR(v.cilindrada_cc),'Sin dato')",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
     "combustibles": aggregate("Consumo por combustible", "f.nombre",
         CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo JOIN tipo_combustible f ON f.id_combustible=v.id_combustible"),
     "tarifas": Report("Litros por tarifa", "d.tarifa_aplicada AS tarifa, SUM(d.litros) AS litros,SUM(d.subtotal_bs) AS monto_bs",
         CARGAS + " JOIN detalle_carga d ON d.id_carga=c.id_carga", "c.fecha_fin", OP, "d.tarifa_aplicada",
         "s.estado='COMPLETADA'"),
     "cupos": Report("Utilización del cupo semanal", """TO_CHAR(c.fecha_inicio_semana,'YYYY-MM-DD') AS semana,
-        COUNT(*) AS cupos,SUM(c.litros_asignados) AS litros_asignados,SUM(c.litros_consumidos) AS litros_consumidos""",
+        COUNT(*) AS cupos,SUM(c.litros_asignados) AS litros_asignados,SUM(c.litros_consumidos) AS litros_consumidos,
+        ROUND(100*SUM(c.litros_consumidos)/NULLIF(SUM(c.litros_asignados),0),2) AS porcentaje""",
         "cupo_semanal c", "c.fecha_inicio_semana", PERIOD, "c.fecha_inicio_semana",
         roles=("ADMIN_CENTRAL","PROPIETARIO")),
     "ventas": aggregate("Ventas y montos por día", "TRUNC(c.fecha_fin-INTERVAL '4' HOUR)"),
@@ -85,6 +91,19 @@ REPORTS = {
            JOIN tanque_estacion t ON t.id_tanque=r.id_tanque""", "r.fecha_hora", "t.id_estacion", "l.proveedor"),
 }
 REPORTS["consumo"] = Report(**{**vars(REPORTS["consumo"]), "roles": ("ADMIN_CENTRAL",)})
+
+
+for key, title in {
+    "capacidad24": "Vehículos sobre el doble de su capacidad en 24 horas",
+    "concentracion": "Concentración de compras por propietario",
+    "balance": "Entradas, salidas y saldo actual por tanque",
+    "autonomia": "Autonomía estimada por estación",
+    "incrementos": "Variación del volumen frente al período anterior",
+    "consumo_esperado": "Consumo observado y cobertura de datos",
+}.items():
+    REPORTS[key] = Report(title, "", "", "", OP)
+REPORTS["trayectos"] = Report("Trayectos incompatibles detectados", "a.id_alerta,a.id_vehiculo,a.descripcion,a.fecha_deteccion",
+    "alerta a", "a.fecha_deteccion", "a.id_estacion", condition="a.tipo='TRAYECTO_INCOMPATIBLE'")
 
 
 def report_scope(report, user):
@@ -125,6 +144,12 @@ def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
     if report.group:
         statement += f" GROUP BY {report.group}"
     order = report.group or ("1" if kind == "consumo" else f"{report.timestamp} DESC,2")
+    custom = consulta_indicador(kind, user)
+    if custom:
+        statement, scope_binds = custom
+        binds = {**scope_binds, "desde": binds["desde"], "hasta": binds["hasta"]}
+        order = {"concentracion": "litros DESC, propietario", "capacidad24": "fecha_fin DESC, placa",
+                 "balance": "id_estacion,id_tanque"}.get(kind, "1")
     with connection() as db:
         cursor = db.cursor()
         total = None

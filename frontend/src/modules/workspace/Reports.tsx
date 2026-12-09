@@ -9,12 +9,12 @@ const limit = 20
 
 export default function Reports() {
   const catalog = useQuery({ queryKey: ['report-catalog'], queryFn: () => api<Catalog>('/reportes') })
-  const [type, setType] = useState('')
+  const [type, setType] = useState(() => new URLSearchParams(location.search).get('tipo') ?? '')
   const [range, setRange] = useState({ desde: '', hasta: '', placa: '' })
   const [page, setPage] = useState(1)
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
-  const current = type || catalog.data?.[0]?.id || ''
+  const current = catalog.data?.find(item => item.id === type)?.id || catalog.data?.[0]?.id || ''
   const filters = new URLSearchParams(Object.entries(range).filter(([, value]) => value !== ''))
   if (current !== 'vehiculos') filters.delete('placa')
   const query = useQuery({

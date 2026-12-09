@@ -90,9 +90,9 @@ BEGIN
             v_marca := marcas(MOD(i-1,marcas.COUNT)+1);
             v_modelo := modelos(MOD(i-1,modelos.COUNT)+1);
             INSERT INTO vehiculo(semilla_num,id_persona,id_combustible,placa,rfid,numero_ruat,tipo_vehiculo,marca,modelo,
-                                 anio_fabricacion,capacidad_tanque_l,fecha_registro)
+                                 anio_fabricacion,capacidad_tanque_l,cilindrada_cc,fecha_registro)
             VALUES(i,v_persona,v_fuel,v_cod,LPAD(TO_CHAR(i,'FMXXXX'),8,'0'),'DEMO-RUAT-'||LPAD(i,4,'0'),'AUTO',
-                   v_marca,v_modelo,2007+MOD(i,17),42+MOD(i,20),TIMESTAMP '2025-01-03 10:00:00')
+                   v_marca,v_modelo,2007+MOD(i,17),42+MOD(i,20),CASE v_modelo WHEN 'Corolla' THEN 1800 WHEN 'Baleno' THEN 1400 WHEN 'Rio' THEN 1400 ELSE 1600 END,TIMESTAMP '2025-01-03 10:00:00')
             RETURNING id_vehiculo INTO v_vehiculo;
             IF i<>1500 THEN
                 INSERT INTO habilitacion_vehiculo(id_persona,id_vehiculo,habilitado_desde,motivo)

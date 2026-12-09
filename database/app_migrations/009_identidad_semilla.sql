@@ -1,5 +1,6 @@
 WHENEVER SQLERROR EXIT FAILURE ROLLBACK
 SET DEFINE OFF
+SET SQLBLANKLINES ON
 -- Ejecutar como propietario del esquema en mantenimiento, con respaldo previo.
 DECLARE
     n NUMBER;

@@ -19,3 +19,5 @@ test-results/
 playwright-report/
 target/
 build/
+
+/evidencia-local/

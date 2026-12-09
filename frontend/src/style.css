@@ -283,3 +283,9 @@ th button { display: flex; gap: 6px; align-items: center; }
   .sidebar, .topbar, .workspace-title, .breadcrumbs, .workspace-grid, .examples, .demo-notice, .result .button { display: none; }
   .workspace, .workspace.collapsed { display: block; }
 }
+
+.dashboard-head {margin-bottom:1rem}.dashboard-head nav,.dashboard-controls {display:flex;align-items:end;gap:.85rem;flex-wrap:wrap}.dashboard-head nav a {text-decoration:underline;text-underline-offset:.2em}.dashboard-controls {margin-top:1rem}.dashboard-controls label {display:grid;gap:.25rem}.table-wrap thead th {position:sticky;top:0;background:var(--surface, Canvas)}
+
+.global-search ul{max-height:min(60vh,28rem);overflow-y:auto}.global-search li strong{display:block;padding:.45rem .6rem}.dashboard-head,.card,.workspace-main{min-width:0}.card progress,.card meter{width:min(22rem,100%)}
+
+.day-volumes{padding:0;list-style:none;display:grid;gap:.45rem;max-height:23rem;overflow:auto}.day-volumes li{display:grid;grid-template-columns:max-content minmax(2rem,1fr) max-content;align-items:center;gap:.75rem;font-variant-numeric:tabular-nums}.day-volumes li meter{width:100%;accent-color:var(--accent,#159781)}

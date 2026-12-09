@@ -20,9 +20,9 @@ BEGIN
     IF v_count>0 THEN
         RAISE_APPLICATION_ERROR(-20833,'Use un esquema aislado, sin estaciones ajenas a esta semilla');
     END IF;
-    SELECT COUNT(*) INTO v_count FROM web_schema_version WHERE version_num IN (4,5,6,7,8,9);
-    IF v_count<>6 THEN
-        RAISE_APPLICATION_ERROR(-20834,'Aplique las migraciones 004 a 009 antes de sembrar');
+    SELECT COUNT(*) INTO v_count FROM web_schema_version WHERE version_num IN (4,5,6,7,8,9,10);
+    IF v_count<>7 THEN
+        RAISE_APPLICATION_ERROR(-20834,'Aplique las migraciones 004 a 010 antes de sembrar');
     END IF;
 END;
 /
