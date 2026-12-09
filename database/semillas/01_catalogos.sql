@@ -1,3 +1,10 @@
+MERGE INTO rol r USING (
+    SELECT 'OPERADOR' nombre,'Operador de surtidor' descripcion FROM dual
+    UNION ALL SELECT 'ADMIN_CENTRAL','Administrador central' FROM dual
+    UNION ALL SELECT 'AUDITOR','Auditor funcional' FROM dual
+) s ON (r.nombre=s.nombre)
+WHEN NOT MATCHED THEN INSERT(nombre,descripcion) VALUES(s.nombre,s.descripcion);
+
 MERGE INTO tipo_combustible t USING (
     SELECT 'GASOLINA' codigo,'Gasolina' nombre FROM dual
     UNION ALL SELECT 'DIESEL','Diésel' FROM dual

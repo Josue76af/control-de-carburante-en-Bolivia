@@ -22,9 +22,9 @@ def oracle_demo(monkeypatch):
     owner = oracledb.connect(user="CARBURANTES", password=values["OWNER_PASSWORD"], dsn=values["DSN"])
     with owner:
         cursor = owner.cursor()
-        cursor.execute("SELECT COUNT(*) FROM persona WHERE ci NOT LIKE 'DEMO-SIG-%'")
+        cursor.execute("SELECT COUNT(*) FROM persona WHERE semilla_num IS NULL")
         assert cursor.fetchone() == (0,)
-        cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE codigo NOT LIKE 'DEMO-SIG-%'")
+        cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE semilla_num IS NULL")
         assert cursor.fetchone() == (0,)
         monkeypatch.setattr(settings, "oracle_dsn", values["DSN"])
         monkeypatch.setattr(settings, "oracle_user", "CARBURANTES_API")
@@ -41,11 +41,11 @@ def oracle_demo(monkeypatch):
 
 def test_seed_references_movements_and_quota(oracle_demo):
     cursor, _ = oracle_demo
-    cursor.execute("SELECT COUNT(*) FROM persona WHERE ci LIKE 'DEMO-SIG-%'")
+    cursor.execute("SELECT COUNT(*) FROM persona WHERE semilla_num IS NOT NULL")
     assert cursor.fetchone() == (1000,)
-    cursor.execute("SELECT COUNT(*) FROM vehiculo WHERE placa LIKE 'DS-%'")
+    cursor.execute("SELECT COUNT(*) FROM vehiculo WHERE semilla_num IS NOT NULL")
     assert cursor.fetchone() == (1500,)
-    cursor.execute("SELECT COUNT(*),COUNT(DISTINCT departamento) FROM estacion_servicio WHERE codigo LIKE 'DEMO-SIG-%'")
+    cursor.execute("SELECT COUNT(*),COUNT(DISTINCT departamento) FROM estacion_servicio WHERE semilla_num IS NOT NULL")
     assert cursor.fetchone() == (20, 9)
     cursor.execute("""
         SELECT COUNT(*), MIN(c.fecha_fin), MAX(c.fecha_fin)
@@ -76,7 +76,7 @@ def test_concurrent_reservations_and_idempotent_partial_dispatch(oracle_demo):
         return cursor.fetchone()[0]
 
     before = stock()
-    data = {"ci": "DEMO-SIG-0001", "placa": "DS-0001", "rfid": "DEMO-RFID-0001",
+    data = {"ci": "00000001", "placa": "0001BOL", "rfid": "00000001",
             "id_manguera": nozzle, "litros": "4.50", "evidencia": "ALTERNATIVA_SIMULADA"}
     first, second = (f"SIG-TEST-{uuid4()}" for _ in range(2))
     with TestClient(app) as client:

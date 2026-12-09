@@ -7,8 +7,8 @@ from typing import Literal
 from urllib.parse import quote
 
 import oracledb
-from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import Field
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import Field, field_validator
 
 from app.core.access import operation_scope, require_roles, station_scope
 from app.core.settings import settings
@@ -22,12 +22,17 @@ ZERO = Decimal("0")
 
 
 class QuoteRequest(Form):
-    placa: str = Field(min_length=1, max_length=15)
-    rfid: str = Field(min_length=1, max_length=80)
-    ci: str = Field(min_length=1, max_length=25)
+    placa: str = Field(pattern=r"^[0-9]{4}[A-Z]{3}$")
+    rfid: str = Field(pattern=r"^[0-9A-F]{8}$")
+    ci: str = Field(pattern=r"^[0-9]{8}$")
     id_manguera: int = Field(gt=0)
     litros: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
     evidencia: Tariff
+
+    @field_validator("placa", "rfid", mode="before")
+    @classmethod
+    def uppercase_identifier(cls, value):
+        return value.upper() if isinstance(value, str) else value
 
 
 class AuthorizeRequest(QuoteRequest):
@@ -42,6 +47,25 @@ def operator_simulation(user):
     require_roles(user, "OPERADOR")
     if not settings.oracle_simulation_enabled:
         raise HTTPException(503, "El adaptador biométrico de demostración está deshabilitado")
+
+
+@router.get("/vehiculos")
+def buscar_vehiculo(user: User, q: str = Query(min_length=2, max_length=8)):
+    operator_simulation(user)
+    scope, params = station_scope(user, "e.id_estacion")
+    with connection() as db:
+        cursor = db.cursor()
+        cursor.execute(f"""
+            SELECT v.placa, v.marca, v.modelo, v.id_combustible,
+                   p.nombres||' '||p.apellidos propietario
+            FROM vehiculo v JOIN persona p ON p.id_persona=v.id_persona
+            WHERE v.semilla_num IS NOT NULL AND p.semilla_num IS NOT NULL
+              AND (INSTR(v.placa,:q)>0 OR v.rfid=:q)
+              AND EXISTS (SELECT 1 FROM estacion_servicio e WHERE e.estado='ACTIVA'
+                          AND e.semilla_num IS NOT NULL AND {scope})
+            ORDER BY v.placa FETCH FIRST 10 ROWS ONLY
+        """, q=q.upper(), **params)
+        return rows(cursor)
 
 
 def lock_resources(cursor, person, tank):
@@ -66,7 +90,7 @@ def identifiers(cursor, body, user):
           JOIN estacion_servicio e ON e.id_estacion=t.id_estacion
          WHERE UPPER(TRIM(v.placa))=UPPER(:placa) AND UPPER(TRIM(v.rfid))=UPPER(:rfid)
            AND UPPER(p.ci)=UPPER(:ci) AND m.id_manguera=:manguera AND {scope}
-           AND p.ci LIKE 'DEMO-%' AND e.codigo LIKE 'DEMO-%'
+           AND p.semilla_num IS NOT NULL AND v.semilla_num IS NOT NULL AND e.semilla_num IS NOT NULL
     """, placa=body.placa, rfid=body.rfid, ci=body.ci, manguera=body.id_manguera, **params)
     match = cursor.fetchone()
     if not match:

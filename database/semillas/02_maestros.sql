@@ -43,8 +43,8 @@ BEGIN
             v_municipio := municipios(v_pos);
             v_latitud := latitudes(v_pos)+TRUNC((i-1)/9)*0.017;
             v_longitud := longitudes(v_pos)+TRUNC((i-1)/9)*0.011;
-            INSERT INTO estacion_servicio(codigo,nombre,departamento,municipio,latitud,longitud)
-            VALUES(v_cod,'Estación académica '||LPAD(i,2,'0'),v_departamento,v_municipio,v_latitud,v_longitud)
+            INSERT INTO estacion_servicio(semilla_num,codigo,nombre,departamento,municipio,latitud,longitud)
+            VALUES(i,v_cod,'Estación '||v_municipio||' '||LPAD(i,2,'0'),v_departamento,v_municipio,v_latitud,v_longitud)
             RETURNING id_estacion INTO v_estacion;
             INSERT INTO usuario_sistema(usuario,nombre_completo,hash_credencial,estado,fecha_registro)
             VALUES('hist_siges_'||LPAD(i,2,'0'),'Operador histórico sintético '||i,'SIN_ACCESO','INACTIVO',
@@ -71,27 +71,27 @@ BEGIN
     END LOOP;
 
     FOR i IN 1..1000 LOOP
-        v_cod := 'DEMO-SIG-'||LPAD(i,4,'0');
+        v_cod := TO_CHAR(i,'FM00000000');
         v_nombre := nombres(MOD(i-1,nombres.COUNT)+1);
         v_apellido := apellidos(MOD(TRUNC((i-1)/nombres.COUNT),apellidos.COUNT)+1)||' '||
                       apellidos(MOD(i*3,apellidos.COUNT)+1);
         MERGE INTO persona p USING(SELECT v_cod ci FROM dual) s ON(p.ci=s.ci)
-        WHEN NOT MATCHED THEN INSERT(ci,nombres,apellidos,fecha_registro)
-        VALUES(s.ci,v_nombre,v_apellido,TIMESTAMP '2025-01-03 08:00:00');
+        WHEN NOT MATCHED THEN INSERT(semilla_num,ci,nombres,apellidos,telefono,fecha_registro)
+        VALUES(i,s.ci,v_nombre,v_apellido,TO_CHAR(70000000+i),TIMESTAMP '2025-01-03 08:00:00');
     END LOOP;
 
     FOR i IN 1..1500 LOOP
-        v_cod := 'DS-'||LPAD(i,4,'0');
+        v_cod := TO_CHAR(i,'FM0000')||'BOL';
         SELECT COUNT(*) INTO v_exists FROM vehiculo WHERE placa=v_cod;
         IF v_exists=0 THEN
             v_owner := CASE WHEN i=1500 THEN 1 ELSE MOD(i-1,1000)+1 END;
-            SELECT id_persona INTO v_persona FROM persona WHERE ci='DEMO-SIG-'||LPAD(v_owner,4,'0');
+            SELECT id_persona INTO v_persona FROM persona WHERE ci=TO_CHAR(v_owner,'FM00000000');
             SELECT id_combustible INTO v_fuel FROM tipo_combustible WHERE codigo=CASE WHEN MOD(i,2)=1 THEN 'GASOLINA' ELSE 'DIESEL' END;
             v_marca := marcas(MOD(i-1,marcas.COUNT)+1);
             v_modelo := modelos(MOD(i-1,modelos.COUNT)+1);
-            INSERT INTO vehiculo(id_persona,id_combustible,placa,rfid,numero_ruat,tipo_vehiculo,marca,modelo,
+            INSERT INTO vehiculo(semilla_num,id_persona,id_combustible,placa,rfid,numero_ruat,tipo_vehiculo,marca,modelo,
                                  anio_fabricacion,capacidad_tanque_l,fecha_registro)
-            VALUES(v_persona,v_fuel,v_cod,'DEMO-RFID-'||LPAD(i,4,'0'),'DEMO-RUAT-'||LPAD(i,4,'0'),'AUTO',
+            VALUES(i,v_persona,v_fuel,v_cod,LPAD(TO_CHAR(i,'FMXXXX'),8,'0'),'DEMO-RUAT-'||LPAD(i,4,'0'),'AUTO',
                    v_marca,v_modelo,2007+MOD(i,17),42+MOD(i,20),TIMESTAMP '2025-01-03 10:00:00')
             RETURNING id_vehiculo INTO v_vehiculo;
             IF i<>1500 THEN

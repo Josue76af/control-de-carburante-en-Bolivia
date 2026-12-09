@@ -43,13 +43,13 @@ def main():
         dsn=settings.oracle_dsn,
     ) as db:
         cursor = db.cursor()
-        ci = "DEMO-1001" if args.legacy else "DEMO-SIG-0001"
+        ci = "DEMO-1001" if args.legacy else "00000001"
         station_code = "DEMO-ES-01" if args.legacy else "DEMO-SIG-01"
         if not args.legacy:
-            cursor.execute("SELECT COUNT(*) FROM persona WHERE ci NOT LIKE 'DEMO-SIG-%'")
+            cursor.execute("SELECT COUNT(*) FROM persona WHERE semilla_num IS NULL")
             if cursor.fetchone()[0]:
                 parser.error("Se requiere un esquema Oracle de demostración aislado")
-            cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE codigo NOT LIKE 'DEMO-SIG-%'")
+            cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE semilla_num IS NULL")
             if cursor.fetchone()[0]:
                 parser.error("Se requiere un esquema Oracle de demostración aislado")
         cursor.execute("SELECT id_persona FROM persona WHERE ci=:ci", ci=ci)

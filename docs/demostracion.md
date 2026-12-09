@@ -10,6 +10,6 @@
 
 ## Recorrido previsto en Oracle sintético
 
-Después de instalar migraciones y semillas en el ambiente de prueba, use las cuentas del CSV privado. Para la carga, ingrese CI `DEMO-SIG-0001`, placa `DS-0001`, RFID `DEMO-RFID-0001` y manguera M1 de la estación 01. Compare la huella simulada con la identificación alternativa, que aplica únicamente tarifa internacional. Autorice 4,50 L, registre 2,25 L y abra el comprobante. En el reporte de vehículo busque el código de operación.
+Después de instalar migraciones y semillas en el ambiente de prueba, use las cuentas del CSV privado. Para la carga, ingrese CI `00000001`, placa `0001BOL`, RFID `00000001` y manguera M1 de la estación 01. Compare la huella simulada con la identificación alternativa, que aplica únicamente tarifa internacional. Autorice 4,50 L, registre 2,25 L y abra el comprobante. En el reporte de vehículo busque el código de operación.
 
 El administrador de estación puede registrar una medición, una recepción o responder el reclamo de ejemplo según su asignación. El administrador central puede abrir políticas, precios y reportes. El auditor recibe datos de las estaciones que le asignaron. Los pagos, verificaciones y tarifas sintéticas forman parte del entorno académico.
