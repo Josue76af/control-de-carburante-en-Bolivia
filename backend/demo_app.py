@@ -38,22 +38,24 @@ class LoadRequest(BaseModel):
 class DemoStore:
     def __init__(self):
         self.lock = RLock()
-        self.people = {number: {"id_persona": number, "nombres": f"Persona {number:04d}",
-                                "apellidos": "Sintética", "estado": "ACTIVO"}
+        names = ('Micaela','Joaquín','Alicia','Simón','Elena','Mateo','Camila','David')
+        surnames = ('Quispe','Rojas','Mamani','Torrico','Vargas','Flores','Mendoza')
+        self.people = {number: {"id_persona": number, "ci": f"{number:08d}", "nombres": names[(number-1)%len(names)],
+                                "apellidos": surnames[(number-1)%len(surnames)], "estado": "ACTIVO"}
                        for number in range(1, 1001)}
         self.vehicles = {}
         self.vehicles_by_owner = defaultdict(list)
         for number in range(1, 1501):
             owner = (number - 1) % 1000 + 1
             vehicle = {"id_vehiculo": number, "id_persona": owner,
-                       "placa": f"SIM-{number:04d}", "tipo_vehiculo": "AUTO" if number <= 1000 else "MOTO",
+                       "rfid": f"{number:08X}", "placa": f"{number:04d}BOL", "tipo_vehiculo": "AUTO" if number <= 1000 else "MOTO",
                        "marca": "Demo", "modelo": f"Modelo {number % 10}",
                        "id_combustible": 1 if number % 2 else 2,
                        "capacidad_tanque_l": 45 if number <= 1000 else 20,
                        "estado": "ACTIVO"}
             self.vehicles[vehicle["placa"]] = vehicle
             self.vehicles_by_owner[owner].append(vehicle)
-        self.vehicles["SIM-0009"]["estado"] = "INACTIVO"
+        self.vehicles["0009BOL"]["estado"] = "INACTIVO"
         self.stations = {}
         self.nozzles = {}
         for number in range(1, 21):
@@ -134,7 +136,7 @@ class DemoStore:
                             "descripcion": "Escenario sintético de persona bloqueada",
                             "estado": "PENDIENTE", "fecha_deteccion": now.isoformat(), "id_estacion": 1})
         self.last_special = now - timedelta(minutes=5)
-        last_record = self.by_vehicle["SIM-0007"][-1]
+        last_record = self.by_vehicle["0007BOL"][-1]
         if datetime.fromisoformat(last_record["fecha_fin"]).date() < monday:
             self.quota[7] += Decimal("1.00")
         original_nozzle = (last_record["id_estacion"] - 1) * 2 + 1
@@ -205,11 +207,11 @@ def logout(response: Response):
 @router.get("/demo/examples")
 def examples(user=Depends(current_user)):
     return [
-        {"placa": "SIM-0001", "escenario": "Carga válida"},
-        {"placa": "SIM-0007", "escenario": "Viaje imposible desde La Paz"},
-        {"placa": "SIM-0008", "escenario": "Persona bloqueada"},
-        {"placa": "SIM-0009", "escenario": "Vehículo inactivo"},
-        {"placa": "SIM-0010", "escenario": "Cupo subvencionado agotado"},
+        {"placa": "0001BOL", "escenario": "Carga válida"},
+        {"placa": "0007BOL", "escenario": "Viaje imposible desde La Paz"},
+        {"placa": "0008BOL", "escenario": "Persona bloqueada"},
+        {"placa": "0009BOL", "escenario": "Vehículo inactivo"},
+        {"placa": "0010BOL", "escenario": "Cupo subvencionado agotado"},
     ]
 
 
@@ -262,7 +264,7 @@ def evaluate(body: LoadRequest, user):
     if body.litros > nozzle["saldo_estimado_l"]:
         raise HTTPException(422, "Inventario insuficiente")
     risk = False
-    if vehicle["placa"] == "SIM-0007" and nozzle["id_estacion"] != 20:
+    if vehicle["placa"] == "0007BOL" and nozzle["id_estacion"] != 20:
         hours = (datetime.now(ZONE) - store.last_special).total_seconds() / 3600
         kilometers = distance_km(store.stations[20], store.stations[nozzle["id_estacion"]])
         risk = kilometers > 120 * hours

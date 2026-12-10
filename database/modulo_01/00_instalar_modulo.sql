@@ -1,3 +1,4 @@
+SET SQLBLANKLINES ON
 -- MODULO 01: rutas corregidas para layout actual Tablas-BD/.
 -- Ejecutar con F5 una sola vez en esquema vacio.
 SET DEFINE OFF;

@@ -10,17 +10,19 @@ BEGIN
         OR SYS_CONTEXT('USERENV','CON_NAME')<>'FREEPDB1' THEN
         RAISE_APPLICATION_ERROR(-20831,'Conecte al esquema CARBURANTES de demostración en FREEPDB1');
     END IF;
-    SELECT COUNT(*) INTO v_count FROM persona WHERE ci NOT LIKE 'DEMO-SIG-%';
+    SELECT COUNT(*) INTO v_count FROM persona WHERE semilla_num IS NULL;
     IF v_count>0 THEN
         RAISE_APPLICATION_ERROR(-20832,'Use un esquema aislado, sin personas ajenas a esta semilla');
     END IF;
-    SELECT COUNT(*) INTO v_count FROM estacion_servicio WHERE codigo NOT LIKE 'DEMO-SIG-%';
+    SELECT COUNT(*) INTO v_count FROM vehiculo WHERE semilla_num IS NULL;
+    IF v_count>0 THEN RAISE_APPLICATION_ERROR(-20832,'Vehículos ajenos a la semilla'); END IF;
+    SELECT COUNT(*) INTO v_count FROM estacion_servicio WHERE semilla_num IS NULL;
     IF v_count>0 THEN
         RAISE_APPLICATION_ERROR(-20833,'Use un esquema aislado, sin estaciones ajenas a esta semilla');
     END IF;
-    SELECT COUNT(*) INTO v_count FROM web_schema_version WHERE version_num IN (4,5,6,7);
-    IF v_count<>4 THEN
-        RAISE_APPLICATION_ERROR(-20834,'Aplique las migraciones 004 a 007 antes de sembrar');
+    SELECT COUNT(*) INTO v_count FROM web_schema_version WHERE version_num IN (4,5,6,7,8,9,10);
+    IF v_count<>7 THEN
+        RAISE_APPLICATION_ERROR(-20834,'Aplique las migraciones 004 a 010 antes de sembrar');
     END IF;
 END;
 /
@@ -30,8 +32,8 @@ END;
 @@04_escenarios.sql
 
 COMMIT;
-SELECT 'PROPIETARIOS' AS entidad,COUNT(*) AS total FROM persona WHERE ci LIKE 'DEMO-SIG-%'
-UNION ALL SELECT 'VEHICULOS',COUNT(*) FROM vehiculo WHERE placa LIKE 'DS-%'
-UNION ALL SELECT 'ESTACIONES',COUNT(*) FROM estacion_servicio WHERE codigo LIKE 'DEMO-SIG-%'
+SELECT 'PROPIETARIOS' AS entidad,COUNT(*) AS total FROM persona WHERE semilla_num IS NOT NULL
+UNION ALL SELECT 'VEHICULOS',COUNT(*) FROM vehiculo WHERE semilla_num IS NOT NULL
+UNION ALL SELECT 'ESTACIONES',COUNT(*) FROM estacion_servicio WHERE semilla_num IS NOT NULL
 UNION ALL SELECT 'CARGAS HISTORICAS',COUNT(*) FROM solicitud_carga
  WHERE codigo_operacion LIKE 'SIG-H-%' AND estado='COMPLETADA';

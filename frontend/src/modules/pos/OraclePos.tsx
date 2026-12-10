@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api, post } from '../../services/api'
 
-type Nozzle = { id_manguera: number; codigo: string; estacion: string; saldo_estimado_l: number }
+type Match = {placa:string; marca:string; modelo:string; propietario:string; id_combustible:number}
+type Nozzle = { id_combustible: number; id_manguera: number; codigo: string; estacion: string; saldo_estimado_l: number }
 type Quote = {
   monto_total_bs: number; detalles: { tarifa_aplicada: string; litros: number; subtotal_bs: number }[]
 }
@@ -13,6 +14,12 @@ const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximum
 
 export default function OraclePos({ enabled }: { enabled?: boolean }) {
   const query = useQuery({ queryKey: ['nozzles'], queryFn: () => api<Nozzle[]>('/mangueras'), enabled: !!enabled })
+  const [lookup,setLookup] = useState('')
+  const [term,setTerm] = useState('')
+  const [vehicle,setVehicle] = useState<Match | null>(null)
+  useEffect(()=>{const timer=setTimeout(()=>setTerm(lookup),250);return ()=>clearTimeout(timer)},[lookup])
+  const matches = useQuery({queryKey:['pos-lookup',term],enabled:!!enabled && term.length>=2 && term===lookup && !vehicle,
+    queryFn:({signal})=>api<Match[]>('/pos/vehiculos?q='+encodeURIComponent(term),{signal})})
   const cache = useQueryClient()
   const [input, setInput] = useState<Record<string, FormDataEntryValue> | null>(null)
   const [code, setCode] = useState(() => crypto.randomUUID())
@@ -23,13 +30,13 @@ export default function OraclePos({ enabled }: { enabled?: boolean }) {
   const [error, setError] = useState('')
 
   function reset() {
-    setInput(null); setQuote(null); setReservation(null); setReceipt(null); setError('')
+    setLookup(''); setTerm(''); setVehicle(null); setInput(null); setQuote(null); setReservation(null); setReceipt(null); setError('')
     setCode(crypto.randomUUID())
   }
 
   function invalidate() {
     void cache.invalidateQueries({ queryKey: ['dashboard'] })
-    void cache.invalidateQueries({ queryKey: ['nozzles'] })
+    for (const key of ['nozzles','quota-dashboard','tank-dashboard','records','report']) void cache.invalidateQueries({ queryKey: [key] })
   }
 
   async function execute(operation: () => Promise<void>) {
@@ -53,10 +60,15 @@ export default function OraclePos({ enabled }: { enabled?: boolean }) {
     <p className="demo-notice">Identificación simulada · Las operaciones se registran en la base Oracle de demostración.</p>
     <div className="workspace-grid">
       {!reservation && !receipt && <section className="card"><h2>Identificación y solicitud</h2>
-        <form onSubmit={estimate} onChange={() => { setInput(null); setQuote(null); setCode(crypto.randomUUID()) }}>
-          <label>CI del comprador<input name="ci" maxLength={25} required disabled={busy}/></label>
-          <label>Placa<input name="placa" maxLength={15} required disabled={busy}/></label>
-          <label>RFID<input name="rfid" maxLength={80} required disabled={busy}/></label>
+        <label>Buscar por placa o RFID<input value={lookup} maxLength={8} disabled={busy} onChange={e=>{setLookup(e.target.value.toUpperCase());setVehicle(null);setQuote(null);setInput(null)}}/></label>
+        {!vehicle && lookup===term && matches.data?.map(v=><button className="button secondary" key={v.placa} onClick={()=>{setVehicle(v);setLookup(v.placa);setCode(crypto.randomUUID())}}>{v.placa} · {v.marca} {v.modelo}</button>)}
+        {!vehicle && lookup===term && matches.data?.length===0 && <p>Sin coincidencias.</p>}
+        {matches.error && <p role="alert">{matches.error.message}</p>}
+        {vehicle && <p>{vehicle.propietario} · {vehicle.placa}</p>}
+        <form key={vehicle?.placa ?? 'manual'} onSubmit={estimate} onChange={() => { setInput(null); setQuote(null); setCode(crypto.randomUUID()) }}>
+          <label>CI del comprador<input name="ci" inputMode="numeric" placeholder="00000001" pattern="[0-9]{8}" title="Ocho dígitos" maxLength={8} required disabled={busy}/></label>
+          <label>Placa<input name="placa" defaultValue={vehicle?.placa} readOnly={!!vehicle} placeholder="0001BOL" pattern="[0-9]{4}[A-Z]{3}" title="Cuatro dígitos y tres letras" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={7} required disabled={busy}/></label>
+          <label>RFID<input name="rfid" placeholder="A01B23C4" pattern="[0-9A-F]{8}" title="Ocho caracteres hexadecimales" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={8} required disabled={busy}/></label>
           <label>Resultado de identificación<select name="evidencia" required disabled={busy}>
             <option value="">Seleccionar resultado</option><option value="HUELLA_SIMULADA">Huella simulada aprobada</option>
             <option value="ALTERNATIVA_SIMULADA">Huella fallida · Identificación alternativa simulada</option>
@@ -64,7 +76,7 @@ export default function OraclePos({ enabled }: { enabled?: boolean }) {
           </select></label>
           <label>Manguera asignada<select name="id_manguera" required disabled={busy || query.isPending}>
             <option value="">{query.isPending ? 'Consultando estaciones…' : 'Seleccionar manguera'}</option>
-            {query.data?.map(n => <option key={n.id_manguera} value={n.id_manguera}>{n.estacion} · {n.codigo} · {n.saldo_estimado_l} L</option>)}
+            {query.data?.filter(n=>!vehicle || n.id_combustible===vehicle.id_combustible).map(n => <option key={n.id_manguera} value={n.id_manguera}>{n.estacion} · {n.codigo} · {n.saldo_estimado_l} L</option>)}
           </select></label>
           <label>Litros solicitados<input name="litros" type="number" min="0.01" step="0.01" required disabled={busy}/></label>
           <p className="hint">La capacidad nominal se comprueba sin estimar el combustible que queda en el vehículo.</p>

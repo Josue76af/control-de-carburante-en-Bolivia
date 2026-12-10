@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CarFront, ChevronRight, ClipboardList, Fuel, Gauge, LayoutDashboard, LogOut, MapPin, Moon, PanelLeft, Search, Sun } from 'lucide-react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { Brand } from '../components/Brand'
 import { ApiError, api, post, roles, type Config, type User } from '../services/api'
+import DataSearch from '../components/DataSearch'
 import Records from '../modules/workspace/Records'
 
 const Dashboard = lazy(() => import('../modules/workspace/Dashboard'))
@@ -28,6 +29,11 @@ const sections = [
   { slug: 'reportes', label: 'Reportes', icon: ClipboardList, allow: Object.keys(roles) },
   { slug: 'politicas', label: 'Políticas y precios', icon: Gauge, allow: ['ADMIN_CENTRAL'] },
 ]
+
+function VehicleDetail() {
+  const {plate} = useParams()
+  return <Records key={plate} path={'/vehiculos/'+encodeURIComponent(plate ?? '')}/>
+}
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -68,7 +74,8 @@ export default function Workspace() {
   const available = sections.filter(section => user.roles.some(role => section.allow.includes(role)))
     .filter(section => !demo || !['reclamos', 'reportes', 'politicas'].includes(section.slug))
   const current = available.find(section => `/app${section.slug ? '/' + section.slug : ''}` === location.pathname) ?? available[0]
-  const matches = search.trim() ? available.filter(item => item.label.toLocaleLowerCase('es').includes(search.trim().toLocaleLowerCase('es'))) : []
+  const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  const matches = search.trim() ? available.filter(item => fold(item.label).includes(fold(search.trim()))) : []
   const alerts = available.some(section => section.slug === 'alertas')
   const role = user.roles[0]
 
@@ -90,10 +97,10 @@ export default function Workspace() {
       <header className="topbar">
         <button className="icon-button" aria-label={collapsed ? 'Mostrar menú' : 'Plegar menú'} aria-expanded={!collapsed}
           onClick={() => setCollapsed(!collapsed)}><PanelLeft size={21}/></button>
-        <div className="global-search"><Search size={17}/><input aria-label="Buscar módulo" value={search} placeholder="Buscar módulo…" onChange={e => setSearch(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Escape') setSearch('') }}/>
+        <div className="global-search"><Search size={17}/><input aria-label="Buscar módulos y registros" value={search} placeholder="Placa, CI, estación o módulo…" onChange={e => setSearch(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') setSearch(''); if(e.key==='ArrowDown'){e.preventDefault(); e.currentTarget.parentElement?.querySelector<HTMLAnchorElement>('li a')?.focus()} }}/>
           {search.trim() && <ul>{matches.length ? matches.map(item => <li key={item.slug}><Link to={`/app${item.slug ? '/' + item.slug : ''}`}
-            onClick={() => setSearch('')}>{item.label}</Link></li>) : <li>Sin coincidencias</li>}</ul>}
+            onClick={() => setSearch('')}>{item.label}</Link></li>) : demo && <li>Sin coincidencias</li>}{!demo && <DataSearch value={search} close={()=>setSearch('')}/>}</ul>}
         </div>
         <div className="top-actions">
           {alerts && <Link className="icon-button" to="/app/alertas" aria-label="Centro de alertas"><Bell size={20}/></Link>}
@@ -113,7 +120,8 @@ export default function Workspace() {
         {error && <p className="error" role="alert">{error}</p>}
         <Suspense fallback={<div className="skeleton" role="status">Abriendo módulo…</div>}>
           <Routes>
-            <Route index element={<Dashboard/>}/>
+            {!demo && <Route path="ficha/:plate" element={<VehicleDetail/>}/>}
+            <Route index element={<Dashboard user={user} demo={demo}/>}/>
             {!demo && <Route path="comprobantes/:codigo" element={<Receipt/>}/>}
             {available.filter(item => item.slug).map(item => <Route key={item.slug} path={item.slug}
               element={item.slug === 'cargas' ? (demo ? <Pos config={settings}/> : <OraclePos enabled={settings.biometria_simulada}/>)
@@ -124,7 +132,7 @@ export default function Workspace() {
                   modes={[role === 'PROPIETARIO' ? 'reclamo' : 'resolver-reclamo']}/>}
                 {!demo && item.slug === 'alertas' && ['ADMIN_ESTACION', 'SUPERVISOR', 'ADMIN_CENTRAL'].includes(role)
                   && <OperationalForms key="alertas" modes={['resolver-alerta']}/>}
-                <Records key={item.path} path={item.path!} paginated={item.paginated && !demo} receipts={!demo && item.slug === 'historial'}/>
+                <Records key={item.path+location.search} initialFilter={new URLSearchParams(location.search).get('buscar') ?? ''} path={item.path!} paginated={item.paginated && !demo} receipts={!demo && item.slug === 'historial'}/>
               </>}/>)}
             <Route path="*" element={<Navigate to="/app" replace/>}/>
           </Routes>

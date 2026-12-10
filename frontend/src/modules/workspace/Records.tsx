@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
+import { flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type SortingState, type ColumnDef } from '@tanstack/react-table'
 import { ArrowDownUp, Search } from 'lucide-react'
 import { Link } from 'react-router'
 import { api } from '../../services/api'
@@ -15,12 +15,17 @@ function display(value: unknown) {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? 'Sí' : 'No'
   if (typeof value === 'number') return number.format(value)
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const time = new Date(/(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : value+'Z')
+    if (!Number.isNaN(time.getTime())) return time.toLocaleString('es-BO',{timeZone:'America/La_Paz',hour12:false})
+  }
   return String(value)
 }
 
-export default function Records({ path, paginated = false, receipts = false }: { path: string; paginated?: boolean; receipts?: boolean }) {
-  const [filter, setFilter] = useState('')
-  const [search, setSearch] = useState('')
+export default function Records({ path, paginated = false, receipts = false, initialFilter = '' }: { path: string; paginated?: boolean; receipts?: boolean; initialFilter?: string }) {
+  const [filter, setFilter] = useState(initialFilter)
+  const [sorting,setSorting] = useState<SortingState>([])
+  const [search, setSearch] = useState(initialFilter)
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 15 })
   useEffect(() => {
     if (!paginated) return
@@ -31,9 +36,9 @@ export default function Records({ path, paginated = false, receipts = false }: {
     return () => window.clearTimeout(timer)
   }, [filter, paginated])
   const result = useQuery({
-    queryKey: ['records', path, ...(paginated ? [pagination.pageIndex, search] : [])],
+    queryKey: ['records', path, ...(paginated ? [pagination.pageIndex, search, sorting] : [])],
     queryFn: ({ signal }) => api<Row[] | Row | Page>(paginated
-      ? `${path}?pagina=${pagination.pageIndex + 1}&limite=${pagination.pageSize}&buscar=${encodeURIComponent(search)}`
+      ? `${path}${path.includes('?')?'&':'?'}pagina=${pagination.pageIndex + 1}&limite=${pagination.pageSize}&buscar=${encodeURIComponent(search)}&ordenar=${encodeURIComponent(sorting[0]?.id ?? '')}&direccion=${sorting[0]?.desc ? 'desc' : 'asc'}`
       : path, { signal }),
   })
   const serverPage = paginated ? result.data as Page | undefined : undefined
@@ -49,15 +54,16 @@ export default function Records({ path, paginated = false, receipts = false }: {
     },
   })), [data, receipts])
   const table = useReactTable({
-    data, columns, state: { pagination, globalFilter: paginated ? '' : filter },
+    data, columns, state: { pagination, sorting, globalFilter: paginated ? '' : filter },
     onPaginationChange: setPagination,
-    manualFiltering: paginated, manualPagination: paginated, enableSorting: !paginated,
+    manualSorting: paginated, onSortingChange: update=>{setSorting(update);setPagination(p=>({...p,pageIndex:0}))}, manualFiltering: paginated, manualPagination: paginated, enableSorting: true,
     pageCount: paginated ? Math.ceil((serverPage?.total ?? 0) / pagination.pageSize) : undefined,
     getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(),
     getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel(),
   })
 
   return <section className="card data-panel">
+    <details><summary>Columnas visibles</summary>{table.getAllLeafColumns().map(col=><label key={col.id}><input type="checkbox" checked={col.getIsVisible()} disabled={col.getIsVisible() && table.getVisibleLeafColumns().length===1} onChange={col.getToggleVisibilityHandler()}/>{labels[col.id] ?? col.id.replace(/_/g,' ')}</label>)}</details>
     <label className="table-search">Buscar en resultados<span><Search size={17}/><input value={filter} onChange={event => {
       setFilter(event.target.value)
       if (!paginated) setPagination(current => ({ ...current, pageIndex: 0 }))
