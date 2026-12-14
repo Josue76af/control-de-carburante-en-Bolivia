@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import Field, field_validator
 
 from app.core.access import operation_scope, require_roles, station_scope
+from app.core.fechas import hora_boliviana
 from app.core.settings import settings
 from app.database.oracle import connection, rows
 from app.modules.consultas import User
@@ -402,7 +403,7 @@ def receipt_pdf(data):
     lines = [
         "Comprobante de abastecimiento",
         f'Código {data["codigo_operacion"]}',
-        f'Fecha {data["fecha_fin"]}',
+        f'Fecha {hora_boliviana(data["fecha_fin"])} (Bolivia)',
         f'Estación {data["estacion"]}',
         f'Operador {data["operador"]}',
         f'Vehículo {data["placa"]}',

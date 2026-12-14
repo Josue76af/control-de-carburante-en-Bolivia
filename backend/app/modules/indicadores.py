@@ -24,7 +24,9 @@ def consulta_indicador(tipo, user):
             {operations} AND {period} GROUP BY s.id_persona""", op_args
     if tipo == "incrementos":
         return f"""SELECT estacion, anterior_l, actual_l,
-            ROUND(100*(actual_l-anterior_l)/NULLIF(anterior_l,0),2) variacion_pct FROM (
+            ROUND(100*(actual_l-anterior_l)/NULLIF(anterior_l,0),2) variacion_pct,
+            CASE WHEN anterior_l=0 THEN 'SIN BASE' WHEN actual_l>=1.5*anterior_l THEN 'REVISAR'
+                 ELSE 'DENTRO DEL UMBRAL' END evaluacion FROM (
             SELECT s.id_estacion estacion,
               SUM(CASE WHEN c.fecha_fin<:desde THEN c.litros_reales ELSE 0 END) anterior_l,
               SUM(CASE WHEN c.fecha_fin>=:desde THEN c.litros_reales ELSE 0 END) actual_l

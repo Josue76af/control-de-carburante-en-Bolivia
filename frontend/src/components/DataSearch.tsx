@@ -19,7 +19,7 @@ export default function DataSearch({value,close}: {value:string;close:()=>void})
   if(query.error) return <li role="alert">{query.error.message}</li>
   return <>{query.data.items.map((r,i)=>{
     const key=encodeURIComponent(r.clave)
-    const url=r.categoria==='Vehículos' ? '/app/ficha/'+key : r.categoria==='Operaciones' ? '/app/comprobantes/'+key : '/app/'+routes[r.categoria]+'?buscar='+key
+    const url=r.categoria==='Propietarios' ? '/app/propietarios/'+key : r.categoria==='Vehículos' ? '/app/ficha/'+key : r.categoria==='Operaciones' ? '/app/comprobantes/'+key : '/app/'+routes[r.categoria]+'?buscar='+key
     return <li key={r.categoria+r.clave}>{query.data.items[i-1]?.categoria!==r.categoria && <strong>{r.categoria}</strong>}
       <Link to={url} onClick={close}>{r.titulo}</Link></li>
   })}{!query.data.items.length && <li>Sin registros coincidentes.</li>}

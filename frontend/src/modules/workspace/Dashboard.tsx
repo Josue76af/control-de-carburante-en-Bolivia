@@ -1,13 +1,14 @@
+import { display } from '../../services/presentacion'
 import { lazy, Suspense, useCallback, useState } from 'react'
 const RoleDetails = lazy(()=>import('./RoleDetails'))
 import Records from './Records'
 import { Link } from 'react-router'
 import type { User } from '../../services/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, ChartNoAxesColumn, Fuel, Gauge } from 'lucide-react'
 import { api } from '../../services/api'
 
-type Summary = { distribucion?: {titulo:string; filas:{categoria:string; litros:number; operaciones:number; monto_bs:number; porcentaje:number}[]}; indicadores: { titulo: string; valor: number; unidad?: string; destino?: string; anterior?: number }[]; serie: { fecha: string; litros: number }[] }
+type Summary = { secciones?: {titulo:string; filas:Record<string,string|number|null>[]; destino:string; vacio:string}[]; distribucion?: {titulo:string; filas:{categoria:string; litros:number; operaciones:number; monto_bs:number; porcentaje:number}[]}; indicadores: { titulo: string; valor: number; unidad?: string; destino?: string; anterior?: number; operaciones?:boolean }[]; serie: { fecha: string; litros: number }[] }
 const icons = [Activity, Fuel, Gauge, ChartNoAxesColumn]
 const numbers = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 2 })
 
@@ -20,6 +21,9 @@ const profiles: Record<string, {title: string; links: [string,string][]}> = {
   AUDITOR: {title: 'Fiscalización', links: [['Auditoría funcional','auditoria'],['Clasificación de alertas','reportes?tipo=alertas'],['Historial de cargas','reportes?tipo=vehiculos']]},
 }
 export default function Dashboard({user,demo}: {user: User; demo: boolean}) {
+  const cache = useQueryClient()
+  const refreshDashboard = () => cache.invalidateQueries({predicate: entry =>
+    ['dashboard','quota-dashboard','tank-dashboard','station-map','records'].includes(String(entry.queryKey[0]))})
   const profile = profiles[user.roles[0]]
   const [days,setDays] = useState(user.roles[0] === 'OPERADOR' && !demo ? 1 : 7)
   const [end,setEnd] = useState('')
@@ -51,16 +55,17 @@ export default function Dashboard({user,demo}: {user: User; demo: boolean}) {
         <label>Municipio<input defaultValue={municipality} onBlur={e=>setMunicipality(e.target.value.trim())}/></label></>}
         {station && <button onClick={()=>setStation('')}>Quitar filtro de estación</button>}</>}
       <label>Actualización<select value={refresh} onChange={e=>setRefresh(Number(e.target.value))}><option value={0}>Manual</option><option value={60000}>Cada minuto</option><option value={300000}>Cada 5 minutos</option></select></label>
-      <button className="button secondary" onClick={()=>void query.refetch()} disabled={query.isFetching}>Actualizar</button>
+      <button className="button secondary" onClick={()=>void refreshDashboard()} disabled={query.isFetching}>Actualizar</button>
       <small>Actualizado a las {new Date(query.dataUpdatedAt).toLocaleTimeString('es-BO',{timeZone:'America/La_Paz',hour12:false})}</small></div>
     </section>
-    <div className="metrics">{query.data.indicadores.map(({ titulo, valor, unidad, destino, anterior }, index) => {
+    {user.roles[0]==='AUDITOR' && <p className="hint">Auditoría funcional de SIGES-BO. Los eventos visibles corresponden a cargas de estaciones autorizadas. Los accesos fallidos sin estación y la auditoría nativa de Oracle requieren una fuente con alcance verificable.</p>}
+    <div className="metrics">{query.data.indicadores.map(({ titulo, valor, unidad, destino, anterior, operaciones }, index) => {
       const Icon = icons[index % icons.length]
       return <article className="card metric" key={titulo}><span className="feature-icon"><Icon size={19}/></span>
-        <p>{titulo}</p><strong>{numbers.format(valor)} {unidad && <small>{unidad}</small>}</strong>{anterior !== undefined && <small>Período anterior · {numbers.format(anterior)} {unidad}</small>}{!demo && anterior !== undefined && <button type="button" onClick={()=>setDetail(true)}>Ver operaciones</button>}{destino && <Link to={'/app/'+destino}>Consultar detalle</Link>}</article>
+        <p>{titulo}</p><strong>{numbers.format(valor)} {unidad && <small>{unidad}</small>}</strong>{anterior !== undefined && <small>Período anterior · {numbers.format(anterior)} {unidad}</small>}{!demo && (anterior !== undefined || operaciones) && <button type="button" onClick={()=>setDetail(true)}>Ver operaciones</button>}{destino && <Link to={'/app/'+destino}>Consultar detalle</Link>}</article>
     })}</div>
     {detail && !demo && <section><h2>Operaciones del período</h2><button onClick={()=>setDetail(false)}>Cerrar detalle</button><Records key={activity.toString()} path={'/actividad?'+activity} paginated receipts/></section>}
-    <section className="card chart"><h2>Litros despachados por día</h2><p className="hint">{days === 1 ? "Hoy" : "Últimos "+days+" días"} · {end || 'hasta hoy'} · Hora de Bolivia</p>
+    <section className="card chart"><h2>Litros despachados por día</h2><p className="hint">{days === 1 ? "Hoy" : "Últimos "+days+" días"} · {end ? display(end) : 'hasta hoy'} · Hora de Bolivia</p>
       {query.data.serie.length ? <ol className="day-volumes" aria-label="Litros despachados por día">
         {query.data.serie.map(row=><li key={row.fecha} title={row.fecha+' · '+numbers.format(row.litros)+' L'}>
           <span>{row.fecha.split('-').reverse().join('/')}</span>
@@ -72,6 +77,10 @@ export default function Dashboard({user,demo}: {user: User; demo: boolean}) {
       {query.data.distribucion.filas.length ? <div className="table-wrap"><table><thead><tr><th>Grupo</th><th>Operaciones</th><th>Litros</th><th>Ventas (Bs)</th><th>Participación</th></tr></thead>
         <tbody>{query.data.distribucion.filas.map(row=><tr key={row.categoria}><th>{row.categoria}</th><td>{row.operaciones}</td><td>{numbers.format(row.litros)}</td>
         <td>{numbers.format(row.monto_bs)}</td><td>{numbers.format(row.porcentaje)} %</td></tr>)}</tbody></table></div> : <p>Sin operaciones para estos filtros.</p>}</section>}
-    {!demo && <Suspense fallback={<p role="status">Cargando detalle…</p>}><RoleDetails role={user.roles[0]} refresh={refresh} departmentFilter={department} onStation={selectStation}/></Suspense>}
+    {query.data.secciones?.map(section=><details key={section.titulo} className="card dashboard-section"><summary>{section.titulo}</summary>
+      {section.filas.length ? <div className="table-wrap"><table><thead><tr>{Object.keys(section.filas[0]).map(k=><th key={k}>{k.replace(/_/g,' ')}</th>)}</tr></thead>
+        <tbody>{section.filas.map((row,index)=><tr key={index}>{Object.entries(row).map(([k,v])=><td key={k}>{k==='placa' ? <Link to={'/app/ficha/'+v}>{v}</Link> : display(v)}</td>)}</tr>)}</tbody></table></div> : <p>{section.vacio}</p>}
+      <Link to={'/app/'+section.destino}>Abrir módulo</Link></details>)}
+    {!demo && <Suspense fallback={<p role="status">Cargando detalle…</p>}><RoleDetails onDepartment={value=>{setDepartment(value);setStation('')}} role={user.roles[0]} refresh={refresh} departmentFilter={department} onStation={selectStation}/></Suspense>}
   </>
 }

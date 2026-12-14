@@ -14,6 +14,7 @@ const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximum
 
 export default function OraclePos({ enabled }: { enabled?: boolean }) {
   const query = useQuery({ queryKey: ['nozzles'], queryFn: () => api<Nozzle[]>('/mangueras'), enabled: !!enabled })
+  const [validation,setValidation]=useState<Record<string,string>>({})
   const [lookup,setLookup] = useState('')
   const [term,setTerm] = useState('')
   const [vehicle,setVehicle] = useState<Match | null>(null)
@@ -30,7 +31,7 @@ export default function OraclePos({ enabled }: { enabled?: boolean }) {
   const [error, setError] = useState('')
 
   function reset() {
-    setLookup(''); setTerm(''); setVehicle(null); setInput(null); setQuote(null); setReservation(null); setReceipt(null); setError('')
+    setValidation({});setLookup(''); setTerm(''); setVehicle(null); setInput(null); setQuote(null); setReservation(null); setReceipt(null); setError('')
     setCode(crypto.randomUUID())
   }
 
@@ -61,14 +62,14 @@ export default function OraclePos({ enabled }: { enabled?: boolean }) {
     <div className="workspace-grid">
       {!reservation && !receipt && <section className="card"><h2>Identificación y solicitud</h2>
         <label>Buscar por placa o RFID<input value={lookup} maxLength={8} disabled={busy} onChange={e=>{setLookup(e.target.value.toUpperCase());setVehicle(null);setQuote(null);setInput(null)}}/></label>
-        {!vehicle && lookup===term && matches.data?.map(v=><button className="button secondary" key={v.placa} onClick={()=>{setVehicle(v);setLookup(v.placa);setCode(crypto.randomUUID())}}>{v.placa} · {v.marca} {v.modelo}</button>)}
+        {!vehicle && lookup===term && matches.data?.map(v=><button className="button secondary" key={v.placa} onClick={()=>{setVehicle(v);setLookup(v.placa);setValidation({});setCode(crypto.randomUUID())}}>{v.placa} · {v.marca} {v.modelo}</button>)}
         {!vehicle && lookup===term && matches.data?.length===0 && <p>Sin coincidencias.</p>}
         {matches.error && <p role="alert">{matches.error.message}</p>}
         {vehicle && <p>{vehicle.propietario} · {vehicle.placa}</p>}
-        <form key={vehicle?.placa ?? 'manual'} onSubmit={estimate} onChange={() => { setInput(null); setQuote(null); setCode(crypto.randomUUID()) }}>
-          <label>CI del comprador<input name="ci" inputMode="numeric" placeholder="00000001" pattern="[0-9]{8}" title="Ocho dígitos" maxLength={8} required disabled={busy}/></label>
-          <label>Placa<input name="placa" defaultValue={vehicle?.placa} readOnly={!!vehicle} placeholder="0001BOL" pattern="[0-9]{4}[A-Z]{3}" title="Cuatro dígitos y tres letras" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={7} required disabled={busy}/></label>
-          <label>RFID<input name="rfid" placeholder="A01B23C4" pattern="[0-9A-F]{8}" title="Ocho caracteres hexadecimales" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={8} required disabled={busy}/></label>
+        <form key={vehicle?.placa ?? 'manual'} onSubmit={estimate} onChange={event => { const el=event.target; if (el instanceof HTMLInputElement && ['ci','placa','rfid'].includes(el.name)) setValidation(previous=>({...previous,[el.name]: el.value && !el.validity.valid ? el.title : ''})); setInput(null); setQuote(null); setCode(crypto.randomUUID()) }}>
+          <label>CI del comprador<input aria-invalid={!!validation.ci} aria-describedby="ci-ayuda" name="ci" inputMode="numeric" placeholder="00000001" pattern="[0-9]{8}" title="Ocho dígitos" maxLength={8} required disabled={busy}/><small id="ci-ayuda" aria-live="polite">{validation.ci}</small></label>
+          <label>Placa<input aria-invalid={!!validation.placa} aria-describedby="placa-ayuda" name="placa" defaultValue={vehicle?.placa} readOnly={!!vehicle} placeholder="0001BOL" pattern="[0-9]{4}[A-Z]{3}" title="Cuatro dígitos y tres letras" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={7} required disabled={busy}/><small id="placa-ayuda" aria-live="polite">{validation.placa}</small></label>
+          <label>RFID<input aria-invalid={!!validation.rfid} aria-describedby="rfid-ayuda" name="rfid" placeholder="A01B23C4" pattern="[0-9A-F]{8}" title="Ocho caracteres hexadecimales" onInput={e => { e.currentTarget.value = e.currentTarget.value.toUpperCase() }} maxLength={8} required disabled={busy}/><small id="rfid-ayuda" aria-live="polite">{validation.rfid}</small></label>
           <label>Resultado de identificación<select name="evidencia" required disabled={busy}>
             <option value="">Seleccionar resultado</option><option value="HUELLA_SIMULADA">Huella simulada aprobada</option>
             <option value="ALTERNATIVA_SIMULADA">Huella fallida · Identificación alternativa simulada</option>

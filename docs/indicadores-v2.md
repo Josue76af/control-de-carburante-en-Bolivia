@@ -1,0 +1,15 @@
+# Indicadores de Taller de Base de Datos
+
+El catálogo autenticado de Reportes admite período inclusivo de Bolivia, paginación y exportación CSV, XLSX y PDF. Para estudiar la semilla histórica, seleccione enero a julio de 2025. Los reportes de operaciones se limitan a las estaciones autorizadas. El administrador central puede consultar el conjunto nacional. Las fórmulas completas y los nombres de las columnas están en [indicadores.py](../backend/app/modules/indicadores.py) y [reportes.py](../backend/app/modules/reportes.py).
+
+| Reporte | Objetivo, fórmula y tablas | Interpretación y decisión |
+|---|---|---|
+| capacidad24 | Sumar litros por vehículo en la ventana móvil de 24 h que termina en cada carga y comparar con dos veces la capacidad de VEHICULO. Usa SOLICITUD_CARGA y CARGA_COMBUSTIBLE. Lee también el día previo al inicio del período. | Revisar las operaciones que superan el umbral. La capacidad es nominal y el cálculo regional solo abarca las cargas autorizadas. |
+| concentracion | Agrupar cargas y litros por propietario y dividir sus litros entre el volumen total del período visible. | Priorizar revisión de compradores con alta participación. El porcentaje cambia con el alcance. |
+| cupos | 100 × suma de litros consumidos / suma de litros asignados en CUPO_SEMANAL, por semana. | Estudiar la utilización del cupo compartido. Solo incluye semanas con cupo registrado. El propietario ve sus propias filas. |
+| balance | Sumar ENTRADA y SALIDA de MOVIMIENTO_INVENTARIO por tanque y período, y consultar el saldo actual de TANQUE_ESTACION. | Contrastar movimientos y existencias. El saldo es el actual incluso al consultar períodos históricos. Para una discrepancia física hace falta una medición. |
+| autonomia | Sumar el saldo actual de los tanques de cada estación y dividir por los litros de salida diarios promedio del período, incluidos días con cero ventas. | Planificar reposiciones. Sin salidas el resultado queda vacío. El agregado puede ocultar escasez de un combustible. |
+| incrementos | Comparar volumen de cargas por estación con el intervalo inmediatamente anterior de igual duración. Variación = 100 × (actual − anterior) / anterior. | Revisar estaciones con aumento de al menos 50 % (umbral académico de revisión). Sin base anterior no se publica porcentaje. La variación por sí sola no establece una anomalía. |
+| trayectos | Consultar ALERTA de tipo TRAYECTO_INCOMPATIBLE por fecha de detección. El POS evalúa ubicaciones consecutivas y la referencia académica de 120 km/h. | Revisar evidencia geográfica. Cuenta detecciones registradas, sin recalcular operaciones anteriores a la regla. |
+| alertas | Agrupar ALERTA por tipo, severidad y estado en el período de detección. | Revisar pendientes, resueltas y descartadas. La clasificación refleja el estado al consultar. |
+| consumo_esperado | Sumar litros despachados por vehículo. Para estimar consumo se necesitarían kilómetros recorridos × consumo de referencia en L/100 km / 100. | Identificar carencias de medición. El reporte explica el dato faltante. Los litros comprados tampoco demuestran litros consumidos. |

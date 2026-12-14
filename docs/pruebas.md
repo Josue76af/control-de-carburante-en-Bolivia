@@ -67,3 +67,5 @@ Para incluir la prueba PWA, sirva la compilación con `pnpm exec vite preview --
 | Q35 | Pérdida de conexión al confirmar | Reintento recupera el resultado persistido o deja la transacción revertida | Reintento demo ejecutado; Oracle pendiente |
 
 Ninguna prueba de demostración en memoria aprueba una regla de persistencia, concurrencia o integridad de Oracle.
+
+Los resultados y límites de la revisión de la V2 se registran en [Pruebas V2](pruebas-v2.md).

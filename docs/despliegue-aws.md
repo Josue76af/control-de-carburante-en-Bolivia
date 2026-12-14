@@ -40,3 +40,5 @@ La configuración HTTPS reemplaza la publicación de puertos del frontend median
 ## Estado de la instalación
 
 La configuración no se aplicó a EC2. La verificación de imágenes, red, HTTPS y persistencia en el servidor está pendiente.
+
+Para la V2 use el [procedimiento de respaldo, ensayo, despliegue y recuperación](migracion-v2.md).

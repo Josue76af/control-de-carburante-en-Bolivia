@@ -162,7 +162,7 @@ def owner_quota(user=Depends(current_user)):
         cursor.execute(
             """SELECT c.litros_asignados, c.litros_consumidos,
                       c.litros_asignados-c.litros_consumidos AS litros_disponibles,
-                      c.fecha_inicio_semana
+                      c.fecha_inicio_semana, TO_CHAR(c.fecha_inicio_semana+7,'DD/MM/YYYY') AS renovacion
                  FROM cupo_semanal c
                 WHERE c.id_persona=:persona
                   AND c.fecha_inicio_semana=TRUNC(
@@ -173,7 +173,7 @@ def owner_quota(user=Depends(current_user)):
         if quota:
             return quota[0]
         cursor.execute(
-            """SELECT litros_semanales FROM (
+            """SELECT litros_semanales,TO_CHAR(TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE),'IW')+7,'DD/MM/YYYY') FROM (
                  SELECT litros_semanales FROM politica_subvencion
                   WHERE vigencia_desde<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
                     AND (vigencia_hasta IS NULL OR vigencia_hasta>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))
@@ -184,7 +184,7 @@ def owner_quota(user=Depends(current_user)):
         if not policy:
             raise HTTPException(503, "No hay política vigente")
         return {"litros_asignados": policy[0], "litros_consumidos": 0,
-                "litros_disponibles": policy[0]}
+                "litros_disponibles": policy[0], "renovacion":policy[1]}
 
 
 @router.get("/propietario/historial")

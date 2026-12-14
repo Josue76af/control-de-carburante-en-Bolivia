@@ -4,8 +4,8 @@
 
 1. En la portada, abra el mapa de estaciones ficticias y seleccione un departamento. Use el recorrido de identificación, validación y registro.
 2. Elija **Ver demostración** y abra **Propietario**. Revise vehículos, cupo e historial.
-3. Cierre sesión desde el menú de perfil y abra **Operador de estación**. Seleccione **Punto de abastecimiento**. Busque `SIM-0001`, elija estación 01 y manguera M1, ingrese 2,50 L y active la verificación biométrica simulada. Simule la operación y confirme. La carga actualiza únicamente el estado sintético del servidor local.
-4. Para comparar resultados, use `SIM-0007` en estación 01 para el escenario de viaje imposible, `SIM-0008` para bloqueo y `SIM-0009` para vehículo inactivo. En estación 03 la manguera M1 tiene 2 L. `SIM-0010` tiene cupo agotado y usa M2.
+3. Cierre sesión desde el menú de perfil y abra **Operador de estación**. Seleccione **Punto de abastecimiento**. Busque `0001BOL`, elija estación 01 y manguera M1, ingrese 2,50 L y active la verificación biométrica simulada. Simule la operación y confirme. La carga actualiza únicamente el estado sintético del servidor local.
+4. Para comparar resultados, use `0007BOL` en estación 01 para el escenario de viaje imposible, `0008BOL` para bloqueo y `0009BOL` para vehículo inactivo. En estación 03 la manguera M1 tiene 2 L. `0010BOL` tiene cupo agotado y usa M2.
 5. Cierre sesión y recorra administrador de estación, supervisor regional, administrador central y auditor. Use el buscador de módulos y el tema oscuro.
 
 ## Recorrido previsto en Oracle sintético

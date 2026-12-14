@@ -37,3 +37,11 @@ def test_exportaciones_con_tildes():
     assert text in csv.decode("utf-8-sig")
     excel, _ = format_export("xlsx", *args)
     assert load_workbook(BytesIO(excel)).active["A4"].value == text
+
+
+def test_hora_boliviana_y_fecha_civil():
+    from datetime import datetime
+    from app.modules.reportes import printable
+
+    assert printable(datetime(2025, 1, 7, 2, 3, 4)) == "06/01/2025 22:03:04"
+    assert printable(date(2025, 1, 7)) == "07/01/2025"

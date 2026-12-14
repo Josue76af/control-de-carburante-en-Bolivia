@@ -18,3 +18,18 @@ La API versionada está bajo `/api/v1`. El contrato generado se sirve en `/api/o
 Los endpoints mutadores esperan el origen configurado. Una cookie HttpOnly autentica al usuario. El código de reserva es una cadena de 8 a 80 caracteres alfanuméricos o guiones. En el flujo Oracle de demostración, las evidencias son `HUELLA_SIMULADA`, `ALTERNATIVA_SIMULADA` y `NO_VERIFICADA`. Repetir la confirmación con el mismo código y los mismos litros devuelve el resultado persistido.
 
 La confirmación del protocolo anterior `/cargas/confirmar` responde 503 en Oracle. En el POS Oracle la confirmación requiere el código reservado en `/pos`. Ante una caída de Oracle, la API devuelve 503 y el frontend muestra el mensaje de servicio.
+
+## Consultas de la V2
+
+Todas requieren sesión. Los prefijos son relativos a `/api/v1`.
+
+| Método y ruta | Uso |
+|---|---|
+| GET /resumen | Días, fecha final, departamento, municipio, estación y combustible. Devuelve la serie, el período anterior, distribución, indicadores actuales y secciones por perfil. |
+| GET /actividad | Operaciones paginadas por período y filtros del resumen. Acepta placa y permite abrir el comprobante. |
+| GET /buscar | Texto q de 2 a 80 caracteres y página. Devuelve hasta 15 resultados por nombre o identificador, respetando las asignaciones. |
+| GET /pos/vehiculos | Busca hasta 10 vehículos sintéticos por placa parcial o RFID completo, con sesión de operador y simulación habilitada. |
+| GET /inventario/{tanque}/historial | Movimientos y mediciones paginados del tanque dentro del alcance autorizado. |
+| GET /reportes/{tipo} | Incluye los indicadores documentados, paginación y las exportaciones existentes. |
+
+Las tablas paginadas aceptan `pagina`, `limite`, `buscar`, `ordenar` y `direccion`. La API solo ordena por una columna de la proyección autorizada.

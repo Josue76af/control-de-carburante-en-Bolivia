@@ -39,3 +39,7 @@ El esquema histórico guarda marcas `TIMESTAMP` sin zona. Los reportes por días
 ## Alcance offline
 
 El instalador PWA solo conserva recursos públicos de interrupción y marca la conectividad. Los endpoints, comprobantes y datos privados se sirven con `no-store`. Las reservas por dispositivo, la cola internacional y la conciliación offline siguen pendientes.
+
+## V2
+
+React consulta el resumen por período y alcance. Las listas paginadas se filtran y ordenan en Oracle. FastAPI resuelve el propietario o la asignación vigente en cada petición. El navegador conserva únicamente las páginas solicitadas. Los agregados y las tarifas se calculan en Oracle. La gráfica diaria usa HTML nativo y el mapa se carga al abrir el panel correspondiente. Las operaciones del POS siguen pasando por el procedimiento de Oracle y los bloqueos por persona y tanque.
