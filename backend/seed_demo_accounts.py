@@ -43,13 +43,13 @@ def main():
         dsn=settings.oracle_dsn,
     ) as db:
         cursor = db.cursor()
-        ci = "DEMO-1001" if args.legacy else "DEMO-SIG-0001"
+        ci = "DEMO-1001" if args.legacy else "00000001"
         station_code = "DEMO-ES-01" if args.legacy else "DEMO-SIG-01"
         if not args.legacy:
-            cursor.execute("SELECT COUNT(*) FROM persona WHERE ci NOT LIKE 'DEMO-SIG-%'")
+            cursor.execute("SELECT COUNT(*) FROM persona WHERE semilla_num IS NULL")
             if cursor.fetchone()[0]:
                 parser.error("Se requiere un esquema Oracle de demostración aislado")
-            cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE codigo NOT LIKE 'DEMO-SIG-%'")
+            cursor.execute("SELECT COUNT(*) FROM estacion_servicio WHERE semilla_num IS NULL")
             if cursor.fetchone()[0]:
                 parser.error("Se requiere un esquema Oracle de demostración aislado")
         cursor.execute("SELECT id_persona FROM persona WHERE ci=:ci", ci=ci)
@@ -83,19 +83,19 @@ def main():
             uid = int(user_id.getvalue()[0])
             cursor.execute(
                 """INSERT INTO usuario_rol(id_usuario,id_rol)
-                   SELECT :uid,id_rol FROM rol WHERE nombre=:role""",
-                uid=uid, role=role,
+                   SELECT :account_id,id_rol FROM rol WHERE nombre=:role""",
+                account_id=uid, role=role,
             )
             if role == "PROPIETARIO":
                 cursor.execute(
-                    "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:uid,:pid)",
-                    uid=uid, pid=person[0],
+                    "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:account_id,:pid)",
+                    account_id=uid, pid=person[0],
                 )
             if role in ("OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "AUDITOR"):
                 cursor.execute(
                     """INSERT INTO asignacion_estacion(id_usuario,id_estacion,fecha_inicio)
-                       VALUES(:uid,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
-                    uid=uid, station=station[0],
+                       VALUES(:account_id,:station,TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))""",
+                    account_id=uid, station=station[0],
                 )
             credentials.append((ci if role == "PROPIETARIO" else username, role, password))
 

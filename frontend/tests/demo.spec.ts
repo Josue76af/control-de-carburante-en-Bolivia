@@ -26,7 +26,7 @@ test('operador recorre búsqueda, simulación, confirmación y cierre', async ({
   await page.getByRole('button', { name: 'Operador de estación' }).click()
   await expect(page.getByRole('heading', { name: 'Resumen' })).toBeVisible()
   await page.getByRole('link', { name: 'Punto de abastecimiento' }).click()
-  await page.getByRole('button', { name: /SIM-0001/ }).click()
+  await page.getByRole('button', { name: /0001BOL/ }).click()
   await page.getByRole('button', { name: 'Buscar', exact: true }).click()
   await expect(page.getByText('Capacidad nominal')).toBeVisible()
   await page.getByLabel('Estación y manguera').selectOption('1')

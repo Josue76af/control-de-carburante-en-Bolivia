@@ -59,7 +59,7 @@ export default function Pos({ config }: { config: Config }) {
         }}>
           <label>Placa<input value={plate} maxLength={15} disabled={busy} onChange={e => {
             setPlate(e.target.value.toUpperCase()); setVehicle(null); clearQuote()
-          }} placeholder={demo ? 'SIM-0001' : 'Ingrese la placa'} required/></label>
+          }} placeholder={demo ? '0001BOL' : 'Ingrese la placa'} required/></label>
           <button className="button primary" disabled={busy}>Buscar</button>
         </form>
         {vehicle && <dl className="pos-vehicle"><div><dt>Placa</dt><dd>{vehicle.placa}</dd></div>

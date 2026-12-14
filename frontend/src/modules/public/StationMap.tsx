@@ -17,35 +17,38 @@ export const demoStations: Station[] = [
   { nombre: 'Amazonía Norte', departamento: 'Pando', latitud: -11.03, longitud: -68.77 },
 ]
 
-export default function StationMap() {
+export default function StationMap({stations = demoStations, onSelect}: {stations?: Station[]; onSelect?: (station: Station) => void}) {
   const holder = useRef<HTMLDivElement>(null)
   const markers = useRef<CircleMarker[]>([])
   const [selected, setSelected] = useState<number | null>(null)
 
   useEffect(() => {
-    if (!holder.current) return
+    if (!holder.current || !stations.length) return
     const instance = map(holder.current, { scrollWheelZoom: false })
     tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(instance)
-    const bounds = latLngBounds(demoStations.map(item => [item.latitud, item.longitud]))
+    const bounds = latLngBounds(stations.map(item => [item.latitud, item.longitud]))
     instance.fitBounds(bounds, { padding: [20, 20] })
-    markers.current = demoStations.map((station, index) => {
+    markers.current = stations.map((station, index) => {
       const marker = circleMarker([station.latitud, station.longitud], {
         radius: 8, weight: 2, color: '#0f2335', fillColor: '#37d3ae', fillOpacity: 1,
       }).addTo(instance)
-      marker.bindPopup(station.nombre + ' · ' + station.departamento)
-      marker.on('click', () => setSelected(index))
+      const label = document.createElement('span')
+      label.textContent = station.nombre + ' · ' + station.departamento
+      marker.bindPopup(label)
+      marker.on('click', () => { setSelected(index); onSelect?.(station) })
       return marker
     })
     return () => { instance.remove(); markers.current = [] }
-  }, [])
+  }, [stations,onSelect])
 
   return <div className="map-card">
     <div ref={holder} className="station-map" aria-label="Mapa de estaciones ficticias"/>
     <div className="station-list">
-      {demoStations.map((station, index) => <button key={station.departamento} type="button"
+      {stations.map((station, index) => <button key={station.nombre + index} type="button"
         aria-pressed={selected === index} onClick={() => {
+          onSelect?.(station)
           setSelected(index)
           markers.current[index]?.openPopup()
         }}>

@@ -13,7 +13,8 @@ CREATE TABLE web_reserva_carga (
     evidencia VARCHAR2(22 CHAR) NOT NULL CHECK (evidencia IN ('HUELLA_SIMULADA','ALTERNATIVA_SIMULADA')),
     tarifa_sub NUMBER(10,2),
     tarifa_int NUMBER(10,2),
-    litros_sub NUMBER(8,2) NOT NULL CHECK (litros_sub>=0 AND litros_sub<=litros),
+    litros_sub NUMBER(8,2) NOT NULL,
+    CONSTRAINT ck_reserva_litros_sub CHECK (litros_sub>=0 AND litros_sub<=litros),
     vence_en TIMESTAMP WITH TIME ZONE NOT NULL,
     estado VARCHAR2(12 CHAR) DEFAULT 'AUTORIZADA' NOT NULL
         CHECK (estado IN ('AUTORIZADA','COMPLETADA','CANCELADA')),

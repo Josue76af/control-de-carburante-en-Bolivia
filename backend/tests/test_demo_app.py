@@ -18,7 +18,7 @@ def choose(client, role):
 
 
 def payload(code="SIM-TEST-001"):
-    return {"placa": "SIM-0001", "id_manguera": 1, "litros": 10,
+    return {"placa": "0001BOL", "id_manguera": 1, "litros": 10,
             "biometria_simulada": True, "codigo_operacion": code}
 
 
@@ -31,8 +31,8 @@ def test_seed_counts_and_owner_isolation(client):
     for record in demo_app.store.history:
         assert record["id_persona"] == demo_app.store.vehicles[record["placa"]]["id_persona"]
     choose(client, "PROPIETARIO")
-    assert client.get("/api/vehiculos/SIM-0001").status_code == 200
-    assert client.get("/api/vehiculos/SIM-0002").status_code == 404
+    assert client.get("/api/vehiculos/0001BOL").status_code == 200
+    assert client.get("/api/vehiculos/0002BOL").status_code == 404
     assert client.get("/api/inventario").status_code == 403
 
 
@@ -63,10 +63,10 @@ def test_confirm_is_idempotent_and_updates_state(client):
 
 def test_invalid_scenarios(client):
     choose(client, "OPERADOR")
-    blocked = client.post("/api/cargas/simular", json={**payload(), "placa": "SIM-0008"})
-    inactive = client.post("/api/cargas/simular", json={**payload(), "placa": "SIM-0009"})
+    blocked = client.post("/api/cargas/simular", json={**payload(), "placa": "0008BOL"})
+    inactive = client.post("/api/cargas/simular", json={**payload(), "placa": "0009BOL"})
     incompatible = client.post("/api/cargas/simular", json={**payload(), "id_manguera": 2})
-    impossible = client.post("/api/cargas/simular", json={**payload(), "placa": "SIM-0007"})
+    impossible = client.post("/api/cargas/simular", json={**payload(), "placa": "0007BOL"})
     assert blocked.status_code == 422
     assert inactive.status_code == 422
     assert incompatible.status_code == 422

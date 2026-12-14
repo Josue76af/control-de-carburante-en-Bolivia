@@ -10,8 +10,8 @@ DECLARE
 BEGIN
     SELECT COUNT(*) INTO v_count FROM alerta WHERE tipo='DEMO_SIGES_DIFERENCIA';
     IF v_count=0 THEN
-        SELECT id_persona INTO v_persona FROM persona WHERE ci='DEMO-SIG-0008';
-        SELECT id_vehiculo INTO v_vehiculo FROM vehiculo WHERE placa='DS-0008';
+        SELECT id_persona INTO v_persona FROM persona WHERE ci='00000008';
+        SELECT id_vehiculo INTO v_vehiculo FROM vehiculo WHERE placa='0008BOL';
         SELECT id_estacion INTO v_estacion FROM estacion_servicio WHERE codigo='DEMO-SIG-01';
         SELECT id_usuario INTO v_operador FROM usuario_sistema WHERE usuario='hist_siges_01';
         SELECT id_tanque,saldo_estimado_l INTO v_tanque,v_saldo FROM tanque_estacion
@@ -25,7 +25,7 @@ BEGIN
         VALUES(v_alerta,'PENDIENTE','Escenario sintético');
         INSERT INTO bloqueo(id_persona,id_vehiculo,id_alerta,tipo,motivo)
         VALUES(v_persona,v_vehiculo,v_alerta,'ADMINISTRATIVO','Bloqueo académico para demostración');
-        SELECT id_persona INTO v_persona FROM persona WHERE ci='DEMO-SIG-0001';
+        SELECT id_persona INTO v_persona FROM persona WHERE ci='00000001';
         INSERT INTO reclamo(id_persona,id_estacion,tipo,descripcion)
         VALUES(v_persona,v_estacion,'ATENCION','Reclamo de ejemplo para la demostración.');
     END IF;

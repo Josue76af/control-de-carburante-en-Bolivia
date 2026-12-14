@@ -49,3 +49,5 @@ Desde `backend`, con la configuración de administración del **Oracle de demost
 El archivo se crea fuera de Git. Si las cuentas ya existen, use el archivo original o gestione el restablecimiento con el propietario del esquema. Para una cuenta individual se puede usar `create_user.py <usuario> <nombre> <rol>`. Propietario requiere `--persona <id>`. Para los perfiles con alcance territorial registre asignaciones vigentes. `--correo` habilita el destinatario de recuperación de la cuenta.
 
 La recuperación requiere un origen HTTPS y SMTP con TLS implícito. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SENDER` y, cuando aplique, `SMTP_USER` y `SMTP_PASSWORD`. Los enlaces caducan a los 15 minutos. Active `ORACLE_SIMULATION_ENABLED=true` exclusivamente en la instalación Oracle sintética para usar el POS académico; exige una persona y una estación de demostración.
+
+Para la versión 2 aplique 009 y 010 antes de cargar la semilla nacional. Después ejecute `database/semillas/05_verificar_v2.sql` como propietario. Configure SQL*Plus para AL32UTF8 antes de iniciar el proceso.

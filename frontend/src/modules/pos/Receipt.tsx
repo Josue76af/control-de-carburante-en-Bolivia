@@ -1,3 +1,4 @@
+import { display } from '../../services/presentacion'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { api } from '../../services/api'
@@ -15,7 +16,7 @@ export default function Receipt() {
   if (error) return <p className="error" role="alert">{error.message}</p>
   return <section className="card result">
     <h2>Comprobante de abastecimiento</h2>
-    <p>{codigo} · {data.fecha_fin.replace('T', ' ')}</p>
+    <p>{codigo} · {display(data.fecha_fin)}</p>
     <p>{data.estacion} · {data.operador}</p><p>{data.placa} · {data.litros_reales} L</p>
     <div className="table-wrap"><table><thead><tr><th>Tarifa</th><th>Litros</th><th>Precio/litro</th><th>Subtotal</th></tr></thead><tbody>
       {data.detalles.map(row => <tr key={row.tarifa_aplicada}><td>{row.tarifa_aplicada}</td><td>{row.litros}</td>

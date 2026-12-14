@@ -1,3 +1,4 @@
+import { display } from '../../services/presentacion'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
@@ -9,12 +10,12 @@ const limit = 20
 
 export default function Reports() {
   const catalog = useQuery({ queryKey: ['report-catalog'], queryFn: () => api<Catalog>('/reportes') })
-  const [type, setType] = useState('')
+  const [type, setType] = useState(() => new URLSearchParams(location.search).get('tipo') ?? '')
   const [range, setRange] = useState({ desde: '', hasta: '', placa: '' })
   const [page, setPage] = useState(1)
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
-  const current = type || catalog.data?.[0]?.id || ''
+  const current = catalog.data?.find(item => item.id === type)?.id || catalog.data?.[0]?.id || ''
   const filters = new URLSearchParams(Object.entries(range).filter(([, value]) => value !== ''))
   if (current !== 'vehiculos') filters.delete('placa')
   const query = useQuery({
@@ -66,12 +67,12 @@ export default function Reports() {
     {query.isPending && <p className="skeleton" role="status">Cargando reporte…</p>}
     {query.error && <p className="error" role="alert">{query.error.message}</p>}
     {query.data && <>
-      <h2>{query.data.titulo}</h2><p className="hint">{query.data.desde} a {query.data.hasta} · Hora de Bolivia · Según permisos del perfil</p>
+      <h2>{query.data.titulo}</h2><p className="hint">{display(query.data.desde)} a {display(query.data.hasta)} · Hora de Bolivia · Según permisos del perfil</p>
       <div className="actions">{['csv', 'xlsx', 'pdf'].map(format => <button className="button secondary" type="button" key={format}
         disabled={downloading} onClick={() => void download(format)}><Download size={16}/> {format.toUpperCase()}</button>)}</div>
       {query.data.items.length ? <div className="table-wrap"><table>
         <thead><tr>{query.data.columnas.map(key => <th key={key}>{key.replace(/_/g, ' ')}</th>)}</tr></thead>
-        <tbody>{query.data.items.map((row, index) => <tr key={index}>{query.data.columnas.map(key => <td key={key}>{row[key] ?? '—'}</td>)}</tr>)}</tbody>
+        <tbody>{query.data.items.map((row, index) => <tr key={index}>{query.data.columnas.map(key => <td key={key}>{display(row[key])}</td>)}</tr>)}</tbody>
       </table></div> : <p className="empty">Sin resultados para el período.</p>}
       <div className="pagination"><span>{query.data.total} registros</span>
         <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button><span>Página {page}</span>

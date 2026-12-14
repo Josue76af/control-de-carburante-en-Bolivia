@@ -26,3 +26,7 @@ La demostración inmediata funciona en `http://127.0.0.1:5173` con datos sintét
 - [Casos de prueba y evidencia](docs/pruebas.md)
 
 `frontend` contiene React, TypeScript y Vite. `backend` contiene la API FastAPI modular y la demostración local. `database` conserva los cuatro módulos históricos, las migraciones de aplicación y las semillas Oracle. `deploy` contiene la configuración de HTTPS para AWS.
+
+## SIGES-BO V2
+
+La [guía por perfil](docs/paneles-v2.md) reúne los recorridos del POS, la supervisión y la fiscalización. Consulte los [nueve indicadores](docs/indicadores-v2.md), el [diccionario de datos](docs/diccionario-v2.md), el [procedimiento de migración y recuperación](docs/migracion-v2.md) y las [pruebas de la V2](docs/pruebas-v2.md).

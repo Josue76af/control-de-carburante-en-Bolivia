@@ -94,7 +94,7 @@ def vehicle(placa: str, user=Depends(current_user)):
         cursor = db.cursor()
         cursor.execute(
             f"""SELECT v.id_vehiculo, v.placa, v.estado, v.capacidad_tanque_l,
-                      v.id_combustible, v.id_persona, p.nombres, p.apellidos, p.estado AS persona_estado
+                      v.marca,v.modelo,v.cilindrada_cc,v.id_combustible, v.id_persona, p.nombres, p.apellidos, p.estado AS persona_estado
                  FROM vehiculo v JOIN persona p ON p.id_persona = v.id_persona
                 WHERE upper(v.placa) = upper(:placa) AND {scope}""",
             placa=placa, **params,
@@ -138,7 +138,7 @@ def owner_vehicles(user=Depends(current_user)):
         cursor = db.cursor()
         cursor.execute(
             """SELECT v.id_vehiculo, v.placa, v.tipo_vehiculo, v.marca,
-                      v.modelo, v.estado, v.capacidad_tanque_l, t.nombre AS combustible,
+                      v.modelo, v.estado, v.capacidad_tanque_l, v.cilindrada_cc, t.nombre AS combustible,
                       CASE WHEN EXISTS (SELECT 1 FROM habilitacion_vehiculo h
                           WHERE h.id_persona=v.id_persona AND h.id_vehiculo=v.id_vehiculo
                             AND h.habilitado_desde<=CAST(SYSTIMESTAMP AS TIMESTAMP)
@@ -162,7 +162,7 @@ def owner_quota(user=Depends(current_user)):
         cursor.execute(
             """SELECT c.litros_asignados, c.litros_consumidos,
                       c.litros_asignados-c.litros_consumidos AS litros_disponibles,
-                      c.fecha_inicio_semana
+                      c.fecha_inicio_semana, TO_CHAR(c.fecha_inicio_semana+7,'DD/MM/YYYY') AS renovacion
                  FROM cupo_semanal c
                 WHERE c.id_persona=:persona
                   AND c.fecha_inicio_semana=TRUNC(
@@ -173,7 +173,7 @@ def owner_quota(user=Depends(current_user)):
         if quota:
             return quota[0]
         cursor.execute(
-            """SELECT litros_semanales FROM (
+            """SELECT litros_semanales,TO_CHAR(TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE),'IW')+7,'DD/MM/YYYY') FROM (
                  SELECT litros_semanales FROM politica_subvencion
                   WHERE vigencia_desde<=TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE))
                     AND (vigencia_hasta IS NULL OR vigencia_hasta>TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'America/La_Paz' AS DATE)))
@@ -184,7 +184,7 @@ def owner_quota(user=Depends(current_user)):
         if not policy:
             raise HTTPException(503, "No hay política vigente")
         return {"litros_asignados": policy[0], "litros_consumidos": 0,
-                "litros_disponibles": policy[0]}
+                "litros_disponibles": policy[0], "renovacion":policy[1]}
 
 
 @router.get("/propietario/historial")
@@ -224,7 +224,11 @@ def execute_load(db, body: LoadRequest, user):
         raise HTTPException(422, "Código de operación inválido")
     cursor = db.cursor()
     cursor.execute(
-        "SELECT id_vehiculo, id_persona FROM vehiculo WHERE upper(placa)=upper(:placa)",
+        """SELECT v.id_vehiculo, v.id_persona FROM vehiculo v JOIN persona p ON p.id_persona=v.id_persona
+           WHERE upper(v.placa)=upper(:placa) AND v.semilla_num IS NOT NULL AND p.semilla_num IS NOT NULL
+             AND EXISTS (SELECT 1 FROM manguera m JOIN tanque_estacion t ON t.id_tanque=m.id_tanque
+             JOIN estacion_servicio e ON e.id_estacion=t.id_estacion WHERE m.id_manguera=:manguera AND e.semilla_num IS NOT NULL)""",
+        manguera=body.id_manguera,
         placa=body.placa,
     )
     vehicle_row = cursor.fetchone()
@@ -274,6 +278,9 @@ def confirm(user=Depends(operator)):
     raise HTTPException(503, "Confirmación pendiente de identificación y reserva transaccional")
 
 
+from app.modules import busqueda
+
+router.include_router(busqueda.router)
 router.include_router(auth.router)
 router.include_router(consultas.router)
 router.include_router(operaciones.router)

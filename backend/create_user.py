@@ -44,12 +44,12 @@ with oracledb.connect(user=settings.oracle_admin_user, password=settings.oracle_
         id_usuario=(user_id := cursor.var(oracledb.NUMBER)),
     )
     uid = int(user_id.getvalue()[0])
-    cursor.execute("INSERT INTO usuario_rol(id_usuario,id_rol) VALUES(:uid,:rid)",
-                   uid=uid, rid=role[0])
+    cursor.execute("INSERT INTO usuario_rol(id_usuario,id_rol) VALUES(:account_id,:rid)",
+                   account_id=uid, rid=role[0])
     if args.persona is not None:
         cursor.execute(
-            "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:uid,:pid)",
-            uid=uid, pid=args.persona,
+            "INSERT INTO web_usuario_persona(id_usuario,id_persona) VALUES(:account_id,:pid)",
+            account_id=uid, pid=args.persona,
         )
     db.commit()
     print(f"Cuenta creada. ID {uid}")

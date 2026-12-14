@@ -38,7 +38,7 @@ def test_database_unavailability_and_disabled_simulator(monkeypatch):
         with TestClient(app) as client:
             assert client.get("/api/v1/health").status_code == 503
             response = client.post("/api/v1/pos/estimar", json={
-                "ci": "DEMO-01", "placa": "DEMO-01", "rfid": "RF-01",
+                "ci": "00000001", "placa": "0001BOL", "rfid": "00000001",
                 "id_manguera": 1, "litros": "5.20", "evidencia": "HUELLA_SIMULADA",
             })
             assert response.status_code == 503

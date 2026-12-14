@@ -10,8 +10,10 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from app.core.access import operation_scope, owner_id, require_roles, station_scope
+from app.core.fechas import hora_boliviana
 from app.database.oracle import connection, rows
 from app.modules.consultas import User
+from app.modules.indicadores import consulta_indicador
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
 ZONE = ZoneInfo("America/La_Paz")
@@ -47,16 +49,23 @@ REPORTS = {
     "consumo": aggregate("Consumo nacional de carburantes", ""),
     "departamentos": aggregate("Consumo por departamento", "e.departamento"),
     "estaciones": aggregate("Consumo por estación", "e.codigo || ' · ' || e.nombre"),
+    "categorias": aggregate("Consumo por categoría vehicular","v.tipo_vehiculo",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
+    "cilindradas": aggregate("Consumo por cilindrada (cc)","NVL(TO_CHAR(v.cilindrada_cc),'Sin dato')",
+        CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
     "combustibles": aggregate("Consumo por combustible", "f.nombre",
         CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo JOIN tipo_combustible f ON f.id_combustible=v.id_combustible"),
     "tarifas": Report("Litros por tarifa", "d.tarifa_aplicada AS tarifa, SUM(d.litros) AS litros,SUM(d.subtotal_bs) AS monto_bs",
         CARGAS + " JOIN detalle_carga d ON d.id_carga=c.id_carga", "c.fecha_fin", OP, "d.tarifa_aplicada",
         "s.estado='COMPLETADA'"),
-    "cupos": Report("Utilización del cupo semanal", """TO_CHAR(c.fecha_inicio_semana,'YYYY-MM-DD') AS semana,
-        COUNT(*) AS cupos,SUM(c.litros_asignados) AS litros_asignados,SUM(c.litros_consumidos) AS litros_consumidos""",
+    "cupos": Report("Utilización del cupo semanal", """TO_CHAR(c.fecha_inicio_semana,'DD/MM/YYYY') AS semana,
+        COUNT(*) AS cupos,SUM(c.litros_asignados) AS litros_asignados,SUM(c.litros_consumidos) AS litros_consumidos,
+        ROUND(100*SUM(c.litros_consumidos)/NULLIF(SUM(c.litros_asignados),0),2) AS porcentaje""",
         "cupo_semanal c", "c.fecha_inicio_semana", PERIOD, "c.fecha_inicio_semana",
         roles=("ADMIN_CENTRAL","PROPIETARIO")),
-    "ventas": aggregate("Ventas y montos por día", "TRUNC(c.fecha_fin-INTERVAL '4' HOUR)"),
+    "ventas": Report("Ventas y montos por día", """TO_CHAR(TRUNC(c.fecha_fin-INTERVAL '4' HOUR),'DD/MM/YYYY') categoria,
+        COUNT(*) cargas,SUM(c.litros_reales) litros,SUM(c.monto_total_bs) monto_bs""", CARGAS, "c.fecha_fin", OP,
+        "TRUNC(c.fecha_fin-INTERVAL '4' HOUR)", "s.estado='COMPLETADA'"),
     "rechazos": Report("Solicitudes rechazadas", "e.nombre AS estacion,NVL(s.motivo_rechazo,'Sin motivo') AS motivo,COUNT(*) AS rechazos",
         "solicitud_carga s JOIN estacion_servicio e ON e.id_estacion=s.id_estacion", "s.fecha_hora", OP,
         "e.nombre,NVL(s.motivo_rechazo,'Sin motivo')", "s.estado='RECHAZADA'"),
@@ -85,6 +94,19 @@ REPORTS = {
            JOIN tanque_estacion t ON t.id_tanque=r.id_tanque""", "r.fecha_hora", "t.id_estacion", "l.proveedor"),
 }
 REPORTS["consumo"] = Report(**{**vars(REPORTS["consumo"]), "roles": ("ADMIN_CENTRAL",)})
+
+
+for key, title in {
+    "capacidad24": "Vehículos sobre el doble de su capacidad en 24 horas",
+    "concentracion": "Concentración de compras por propietario",
+    "balance": "Entradas, salidas y saldo actual por tanque",
+    "autonomia": "Autonomía estimada por estación",
+    "incrementos": "Variación del volumen frente al período anterior",
+    "consumo_esperado": "Consumo observado y cobertura de datos",
+}.items():
+    REPORTS[key] = Report(title, "", "", "", OP)
+REPORTS["trayectos"] = Report("Trayectos incompatibles detectados", "a.id_alerta,a.id_vehiculo,a.descripcion,a.fecha_deteccion",
+    "alerta a", "a.fecha_deteccion", "a.id_estacion", condition="a.tipo='TRAYECTO_INCOMPATIBLE'")
 
 
 def report_scope(report, user):
@@ -125,16 +147,38 @@ def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
     if report.group:
         statement += f" GROUP BY {report.group}"
     order = report.group or ("1" if kind == "consumo" else f"{report.timestamp} DESC,2")
+    custom = consulta_indicador(kind, user)
+    if custom:
+        statement, scope_binds = custom
+        binds = {**scope_binds, "desde": binds["desde"], "hasta": binds["hasta"]}
+        order = {"concentracion": "litros DESC, propietario", "capacidad24": "fecha_fin DESC, placa",
+                 "balance": "id_estacion,id_tanque"}.get(kind, "1")
     with connection() as db:
         cursor = db.cursor()
         total = None
-        if count:
+        paged = statement
+        window_total = count and kind != "vehiculos"
+        if count and not window_total:
             cursor.execute(f"SELECT COUNT(*) FROM ({statement})", binds)
             total, = cursor.fetchone()
-        cursor.execute(f"{statement} ORDER BY {order} OFFSET :offset ROWS FETCH NEXT :limite ROWS ONLY",
+        if window_total:
+            # Añadir el total a las filas ya agrupadas evita repetir la consulta.
+            head = statement.upper().index("SELECT") + len("SELECT")
+            paged = statement[:head] + " COUNT(*) OVER () AS siges_total, " + statement[head:]
+        page_order = "2" if window_total and order == "1" else order.replace("DESC,2","DESC,3") if window_total else order
+        cursor.execute(f"{paged} ORDER BY {page_order} OFFSET :offset ROWS FETCH NEXT :limite ROWS ONLY",
                        {**binds, "offset": offset, "limite": limit})
         columns = [column.name.lower() for column in cursor.description]
-        return report.title, columns, rows(cursor), total
+        data = rows(cursor)
+        if window_total:
+            columns.remove("siges_total")
+            total = data[0]["siges_total"] if data else 0
+            for row in data:
+                row.pop("siges_total")
+            if not data and offset:
+                cursor.execute(f"SELECT COUNT(*) FROM ({statement})", binds)
+                total, = cursor.fetchone()
+        return report.title, columns, data, total
 
 
 @router.get("")
@@ -154,8 +198,10 @@ def report(tipo: str, user: User, desde: date | None = None, hasta: date | None 
 def printable(value):
     if value is None:
         return ""
-    if isinstance(value, (datetime, date)):
-        return value.isoformat(sep=" ") if isinstance(value, datetime) else value.isoformat()
+    if isinstance(value, datetime):
+        return hora_boliviana(value)
+    if isinstance(value, date):
+        return value.strftime("%d/%m/%Y")
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
@@ -176,7 +222,7 @@ def format_export(kind, title, columns, data, start, end):
         workbook = Workbook(write_only=True)
         sheet = workbook.create_sheet("SIGES-BO")
         sheet.append([title])
-        sheet.append([start.isoformat(), end.isoformat()])
+        sheet.append([printable(start), printable(end)])
         sheet.append(columns)
         for row in rows_out:
             sheet.append(row)

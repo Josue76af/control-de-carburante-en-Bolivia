@@ -39,7 +39,7 @@ BEGIN
             v_round := TRUNC((i-1)/1000);
             v_owner := MOD(i-1,1000)+1;
             v_codigo := 'SIG-H-'||LPAD(i,6,'0');
-            v_placa := 'DS-'||LPAD(v_owner+CASE WHEN v_owner<500 AND MOD(v_round,2)=1 THEN 1000 ELSE 0 END,4,'0');
+            v_placa := TO_CHAR(v_owner+CASE WHEN v_owner<500 AND MOD(v_round,2)=1 THEN 1000 ELSE 0 END,'FM0000')||'BOL';
             v_estacion_cod := 'DEMO-SIG-'||LPAD(MOD(i-1,20)+1,2,'0');
             v_fecha := TIMESTAMP '2025-01-06 00:00:00' + NUMTODSINTERVAL((i-1)*184/50000,'DAY');
             v_semana := TRUNC(CAST(v_fecha AS DATE),'IW');

@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CarFront, ChevronRight, ClipboardList, Fuel, Gauge, LayoutDashboard, LogOut, MapPin, Moon, PanelLeft, Search, Sun } from 'lucide-react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { Brand } from '../components/Brand'
 import { ApiError, api, post, roles, type Config, type User } from '../services/api'
+import ActivityHistory from '../modules/workspace/ActivityHistory'
+import DataSearch from '../components/DataSearch'
 import Records from '../modules/workspace/Records'
 
 const Dashboard = lazy(() => import('../modules/workspace/Dashboard'))
@@ -28,6 +30,30 @@ const sections = [
   { slug: 'reportes', label: 'Reportes', icon: ClipboardList, allow: Object.keys(roles) },
   { slug: 'politicas', label: 'Políticas y precios', icon: Gauge, allow: ['ADMIN_CENTRAL'] },
 ]
+
+function AuditTrail(){
+  const [filters,setFilters]=useState('')
+  return <><form className="card report-filters" onSubmit={event=>{event.preventDefault()
+    const params=new URLSearchParams()
+    new FormData(event.currentTarget).forEach((value,key)=>{if(String(value).trim())params.set(key,String(value).trim())})
+    setFilters(params.toString())
+  }}>
+    <label>Usuario (ID)<input type="number" name="usuario" min="1"/></label><label>Estación (ID)<input type="number" name="estacion" min="1"/></label>
+    <label>Objeto<input name="objeto" maxLength={128}/></label><label>Operación<input name="accion" maxLength={30}/></label>
+    <label>Desde<input name="desde" type="date"/></label><label>Hasta<input name="hasta" type="date"/></label>
+    <button className="button secondary">Filtrar auditoría</button></form>
+    <Records key={filters} path={'/auditoria?'+filters} paginated/></>
+}
+
+function OwnerDetail(){
+  const {id}=useParams()
+  return <section><h2>Propietario y vehículos autorizados</h2><Records path={'/propietarios/'+encodeURIComponent(id ?? '')+'/ficha'} vehicleLinks/></section>
+}
+
+function VehicleDetail() {
+  const {plate} = useParams()
+  return <><Records key={plate} path={'/vehiculos/'+encodeURIComponent(plate ?? '')}/><ActivityHistory plate={plate}/></>
+}
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -68,7 +94,8 @@ export default function Workspace() {
   const available = sections.filter(section => user.roles.some(role => section.allow.includes(role)))
     .filter(section => !demo || !['reclamos', 'reportes', 'politicas'].includes(section.slug))
   const current = available.find(section => `/app${section.slug ? '/' + section.slug : ''}` === location.pathname) ?? available[0]
-  const matches = search.trim() ? available.filter(item => item.label.toLocaleLowerCase('es').includes(search.trim().toLocaleLowerCase('es'))) : []
+  const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  const matches = search.trim() ? available.filter(item => fold(item.label).includes(fold(search.trim()))) : []
   const alerts = available.some(section => section.slug === 'alertas')
   const role = user.roles[0]
 
@@ -90,10 +117,17 @@ export default function Workspace() {
       <header className="topbar">
         <button className="icon-button" aria-label={collapsed ? 'Mostrar menú' : 'Plegar menú'} aria-expanded={!collapsed}
           onClick={() => setCollapsed(!collapsed)}><PanelLeft size={21}/></button>
-        <div className="global-search"><Search size={17}/><input aria-label="Buscar módulo" value={search} placeholder="Buscar módulo…" onChange={e => setSearch(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Escape') setSearch('') }}/>
+        <div className="global-search" onKeyDown={e=>{
+          if(e.key==='Escape'){setSearch('');e.currentTarget.querySelector('input')?.focus();return}
+          if(!(e.target instanceof HTMLAnchorElement) || !['ArrowUp','ArrowDown'].includes(e.key)) return
+          const links=Array.from(e.currentTarget.querySelectorAll<HTMLAnchorElement>('li a'))
+          const index=links.indexOf(e.target)+(e.key==='ArrowUp'?-1:1)
+          e.preventDefault()
+          if(index<0)e.currentTarget.querySelector('input')?.focus();else links[Math.min(index,links.length-1)]?.focus()
+        }}><Search size={17}/><input aria-label="Buscar módulos y registros" value={search} placeholder="Placa, CI, estación o módulo…" onChange={e => setSearch(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') setSearch(''); if(e.key==='ArrowDown'){e.preventDefault(); e.currentTarget.parentElement?.querySelector<HTMLAnchorElement>('li a')?.focus()} }}/>
           {search.trim() && <ul>{matches.length ? matches.map(item => <li key={item.slug}><Link to={`/app${item.slug ? '/' + item.slug : ''}`}
-            onClick={() => setSearch('')}>{item.label}</Link></li>) : <li>Sin coincidencias</li>}</ul>}
+            onClick={() => setSearch('')}>{item.label}</Link></li>) : demo && <li>Sin coincidencias</li>}{!demo && <DataSearch value={search} close={()=>setSearch('')}/>}</ul>}
         </div>
         <div className="top-actions">
           {alerts && <Link className="icon-button" to="/app/alertas" aria-label="Centro de alertas"><Bell size={20}/></Link>}
@@ -113,7 +147,9 @@ export default function Workspace() {
         {error && <p className="error" role="alert">{error}</p>}
         <Suspense fallback={<div className="skeleton" role="status">Abriendo módulo…</div>}>
           <Routes>
-            <Route index element={<Dashboard/>}/>
+            {!demo && <Route path="propietarios/:id" element={<OwnerDetail/>}/>}
+            {!demo && <Route path="ficha/:plate" element={<VehicleDetail/>}/>}
+            <Route index element={<Dashboard user={user} demo={demo}/>}/>
             {!demo && <Route path="comprobantes/:codigo" element={<Receipt/>}/>}
             {available.filter(item => item.slug).map(item => <Route key={item.slug} path={item.slug}
               element={item.slug === 'cargas' ? (demo ? <Pos config={settings}/> : <OraclePos enabled={settings.biometria_simulada}/>)
@@ -124,7 +160,7 @@ export default function Workspace() {
                   modes={[role === 'PROPIETARIO' ? 'reclamo' : 'resolver-reclamo']}/>}
                 {!demo && item.slug === 'alertas' && ['ADMIN_ESTACION', 'SUPERVISOR', 'ADMIN_CENTRAL'].includes(role)
                   && <OperationalForms key="alertas" modes={['resolver-alerta']}/>}
-                <Records key={item.path} path={item.path!} paginated={item.paginated && !demo} receipts={!demo && item.slug === 'historial'}/>
+                {!demo && item.slug==='historial' ? <ActivityHistory/> : !demo && item.slug==='auditoria' ? <AuditTrail/> : <Records vehicleLinks={!demo && item.slug==='vehiculos'} key={item.path+location.search} initialFilter={new URLSearchParams(location.search).get('buscar') ?? ''} path={item.path!} paginated={item.paginated && !demo} receipts={!demo && item.slug === 'historial'}/> }
               </>}/>)}
             <Route path="*" element={<Navigate to="/app" replace/>}/>
           </Routes>
