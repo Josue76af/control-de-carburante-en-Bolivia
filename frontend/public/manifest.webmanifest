@@ -1,0 +1,12 @@
+{
+  "id": "/",
+  "name": "SIGES-BO · Gestión de Estaciones de Servicio",
+  "short_name": "SIGES-BO",
+  "lang": "es-BO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f2335",
+  "theme_color": "#0f2335",
+  "icons": [{ "src": "/siges-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
