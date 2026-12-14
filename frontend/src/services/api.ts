@@ -1,3 +1,5 @@
+import { repararEtiqueta } from './presentacion'
+
 export type User = { id_usuario: number; usuario: string; nombre_completo: string; roles: string[] }
 export type Config = { mode: 'oracle' | 'demo'; counts?: Record<string, number>; biometria_simulada?: boolean }
 
@@ -26,6 +28,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
       : 'No se pudo completar la solicitud.'
     throw new ApiError(response.ok ? 503 : response.status, message)
   }
+  repararTextosVisibles(data)
   return data as T
 }
 
@@ -40,4 +43,22 @@ export const roles = {
   SUPERVISOR: 'Supervisor regional',
   ADMIN_CENTRAL: 'Administrador central',
   AUDITOR: 'Auditor',
+}
+
+const camposVisibles = new Set([
+  'descripcion', 'observaciones', 'observacion', 'motivo', 'motivo_evento', 'titulo', 'categoria',
+  'nombre', 'nombre_completo', 'nombres', 'propietario', 'operador', 'estacion', 'combustible',
+  'municipio', 'departamento', 'mensaje', 'detalle', 'respuesta', 'usuario_nombre',
+])
+
+function repararTextosVisibles(datos: unknown) {
+  if (!datos || typeof datos !== 'object') return
+  const registro = datos as Record<string, unknown>
+  for (const [campo, valor] of Object.entries(registro)) {
+    if (typeof valor === 'string' && camposVisibles.has(campo)) {
+      registro[campo] = repararEtiqueta(valor)
+    } else if (typeof valor === 'object') {
+      repararTextosVisibles(valor)
+    }
+  }
 }
