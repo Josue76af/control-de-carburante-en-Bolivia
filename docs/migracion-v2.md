@@ -21,6 +21,7 @@ Desde el checkout revisado, ejecute como propietario. En Windows use `$env:NLS_L
 ```bash
 sh deploy/sqlplus-utf8.sh CARBURANTES@PDB_ENSAYO @database/app_migrations/009_identidad_semilla.sql
 sh deploy/sqlplus-utf8.sh CARBURANTES@PDB_ENSAYO @database/app_migrations/010_contexto_vehicular.sql
+sh deploy/sqlplus-utf8.sh CARBURANTES@PDB_ENSAYO @database/app_migrations/011_textos_inventario.sql
 ```
 
 La correspondencia usa el ordinal de la semilla. El propietario 1 pasa de DEMO-SIG-0001 a 00000001. El vehículo 1 pasa de DS-0001 a 0001BOL y su RFID pasa de DEMO-RFID-0001 a 00000001. El RFID utiliza la representación hexadecimal del ordinal. Los registros nuevos de la semilla guardan SEMILLA_NUM. Los IDs y las referencias a cuentas se mantienen. La recuperación de texto usa el catálogo original y evidencia de procedencia. Las identidades ajenas a esa semilla conservan sus identificadores. Para iniciar sesión el propietario utiliza el nuevo CI y su contraseña anterior.
@@ -38,7 +39,7 @@ SELECT COUNT(*) huerfanas FROM carga_combustible c WHERE NOT EXISTS
  (SELECT 1 FROM solicitud_carga s WHERE s.id_solicitud=c.id_solicitud);
 ```
 
-En una instalación nueva aplique los módulos 01–04, las migraciones 001–010 con sus respectivos usuarios y después `database/semillas/00_demo_oracle.sql` en el esquema aislado de demostración. Cree las cuentas con `backend/seed_demo_accounts.py --credentials-out <ruta-privada-fuera-del-repo>`. La contraseña de Oracle y la de las cuentas nunca se versionan.
+En una instalación nueva aplique los módulos 01–04, las migraciones 001–011 con sus respectivos usuarios y después `database/semillas/00_demo_oracle.sql` en el esquema aislado de demostración. Cree las cuentas con `backend/seed_demo_accounts.py --credentials-out <ruta-privada-fuera-del-repo>`. La contraseña de Oracle y la de las cuentas nunca se versionan.
 
 ## AWS y recuperación
 
