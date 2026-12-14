@@ -10,7 +10,10 @@ import { display } from '../../services/presentacion'
 type Row = Record<string, unknown>
 type Page = { items: Row[]; total: number }
 
-const labels: Record<string, string> = { monto_total_bs: 'Monto (Bs)', litros_reales: 'Litros despachados', fecha_fin: 'Fecha de carga',
+const labels: Record<string, string> = {
+  estacion: 'Estación', codigo: 'Código', descripcion: 'Descripción', accion: 'Acción',
+  categoria: 'Categoría', telefono: 'Teléfono', direccion: 'Dirección', vehiculo: 'Vehículo',
+  monto_total_bs: 'Monto (Bs)', litros_reales: 'Litros despachados', fecha_fin: 'Fecha de carga',
   saldo_estimado_l: 'Saldo estimado (L)', capacidad_max_l: 'Capacidad (L)', codigo_operacion: 'Código de operación' }
 
 export default function Records({ path, paginated = false, receipts = false, initialFilter = '', vehicleLinks = false }: { path: string; paginated?: boolean; receipts?: boolean; initialFilter?: string; vehicleLinks?:boolean }) {
