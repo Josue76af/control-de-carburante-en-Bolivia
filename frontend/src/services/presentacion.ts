@@ -9,11 +9,24 @@ export function display(value: unknown) {
     const time = new Date(/(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : value+'Z')
     if (!Number.isNaN(time.getTime())) return time.toLocaleString('es-BO',{timeZone:'America/La_Paz',hourCycle:'h23',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
   }
-  // Etiquetas conocidas de la semilla anterior mientras se actualiza Oracle.
-  const text = String(value)
-  if (/^Di(?:\uFFFD+|Ã©)sel$/.test(text)) return 'Diésel'
-  return text.replace(
-    /^Estaci(?:\uFFFD+|Ã³|ó)n acad(?:\uFFFD+|Ã©|é)mica (0[1-9]|1[0-9]|20)$/,
-    'Estación académica $1',
-  )
+  return repararEtiqueta(String(value))
+}
+
+// Solo se recuperan palabras del catálogo. Los demás caracteres perdidos son ambiguos.
+const originales = [
+  'Medición', 'académica', 'académico', 'Estación', 'Diésel', 'Política', 'sintética',
+  'sintético', 'histórico', 'demostración', 'Demostración', 'Joaquín', 'Simón', 'Potosí',
+  'Administración', 'Información', 'Código', 'Vehículo', 'Descripción', 'Operación',
+  'Identificación', 'Atención', 'Subvención', 'Auditoría', 'Habilitación', 'Resolución',
+]
+const equivalencias = new Map(originales.map(palabra => [
+  palabra.replace(/[áéíóúñü]/g, '*'), palabra,
+]))
+
+export function repararEtiqueta(texto: string) {
+  if (!/[\uFFFD\u00C3]/.test(texto)) return texto
+  return texto.replace(/(?:\u00C3[\u00A1\u00A9\u00AD\u00B3\u00BA\u00B1\u00BC]|[\p{L}\uFFFD])+/gu, palabra => {
+    const clave = palabra.replace(/\uFFFD+|\u00C3[\u00A1\u00A9\u00AD\u00B3\u00BA\u00B1\u00BC]/g, '*')
+    return equivalencias.get(clave) ?? palabra
+  })
 }
