@@ -66,13 +66,6 @@ curl -fsS "https://${DOMAIN}/api/v1/health"
 
 Los conteos informados de 1.000 personas y 26 usuarios representan entidades diferentes. Con 26 filas en USUARIO_SISTEMA faltan 974 para llegar a 1.000 registros. Los operadores históricos inactivos cuentan como registros. El número de cuentas utilizables puede ser inferior. Verificar con `SELECT estado, COUNT(*) FROM usuario_sistema GROUP BY estado` y comprobar aparte los vínculos y credenciales de acceso.
 
-El generador independiente usa las variables privadas de seed_demo_accounts.py y el esquema CARBURANTES. El primer comando solo informa. El segundo requiere autorización y una copia aislada. Ejecutarlo en mantenimiento porque la generación de hashes puede tardar y mantiene el bloqueo administrativo. En Windows usar una carpeta privada con permisos exclusivos.
+Seguir la [guía de generación por lotes, ensayo y recuperación en AWS](semilla-usuarios-aws.md). El generador independiente solo consulta por defecto. Con `--apply` confirma lotes de 50 por defecto, reconcilia el diario privado y publica un CSV nuevo después de verificar la serie completa. El acceso del propietario usa el CI con sus ceros iniciales.
 
-```bash
-cd backend
-python seed_owner_accounts.py
-mkdir -m 700 "$HOME/siges-privado"
-python seed_owner_accounts.py --apply --credentials-out "$HOME/siges-privado/propietarios.csv"
-```
-
-Se omiten propietarios vinculados, inactivos o con nombres de usuario ocupados. Cada nueva cuenta recibe una clave aleatoria y el CSV usa el CI como identificador de ingreso. El archivo se crea de forma exclusiva antes del commit. Si se interrumpe la ejecución, confirmar las altas en Oracle antes de distribuir el archivo. Una segunda simulación calcula únicamente el déficit restante. El generador se mantiene fuera de la migración y del despliegue.
+Conservar por separado el archivo del intento previo. Para reanudar la serie nueva usar siempre el mismo directorio privado y la misma ruta de salida. La imagen del backend incluye el script, pero el arranque de la API no ejecuta la generación.
