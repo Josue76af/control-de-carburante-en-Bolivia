@@ -5,6 +5,17 @@
 *.pem
 *.key
 *.p12
+*.pfx
+*.dmp
+*.dmp.*
+*.bak
+*.par
+*credenciales*.csv
+*cuentas*.csv
+*credentials*.csv
+*propietarios*.csv
+*.wallet
+cwallet.sso
 *.jks
 .DS_Store
 .idea/

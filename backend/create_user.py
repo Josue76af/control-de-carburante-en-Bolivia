@@ -4,14 +4,16 @@ import getpass
 from pathlib import Path
 
 import oracledb
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pwdlib import PasswordHash
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parent.parent / ".env",
+                                      extra="ignore", hide_input_in_errors=True)
     oracle_admin_user: str
-    oracle_admin_password: str
+    oracle_admin_password: str = Field(repr=False)
     oracle_dsn: str
 
 
@@ -25,8 +27,8 @@ args = parser.parse_args()
 if (args.rol == "PROPIETARIO") != (args.persona is not None):
     parser.error("El propietario requiere --persona y otros roles no lo admiten")
 password = getpass.getpass("Contraseña: ")
-if len(password) < 12:
-    parser.error("Se requieren al menos 12 caracteres")
+if len(password.strip()) < 12 or len(password) > 256:
+    parser.error("Se requieren de 12 a 256 caracteres")
 settings = Settings()
 with oracledb.connect(user=settings.oracle_admin_user, password=settings.oracle_admin_password,
                       dsn=settings.oracle_dsn) as db:

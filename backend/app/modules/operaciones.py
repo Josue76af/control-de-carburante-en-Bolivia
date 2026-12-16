@@ -1,12 +1,12 @@
 from decimal import Decimal
 import json
-import re
 from typing import Literal
 
 import oracledb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.database.errors import business_error
 from app.core.access import owner_id, require_roles, station_scope
 from app.database.oracle import connection, rows
 from app.modules.auth import request_ip
@@ -95,11 +95,7 @@ def receive(body: Reception, request: Request, user: User):
                 body.id_lote, body.id_tanque, user["id_usuario"], body.litros, body.documento,
             ])
         except oracledb.DatabaseError as error:
-            match = re.search(r"ORA-206(0[1-8]): ([^\n]+)", str(error))
-            if not match:
-                raise
-            status = {"04": 403, "05": 409, "06": 404}.get(match.group(1), 422)
-            raise HTTPException(status, match.group(2)) from None
+            raise business_error(error, 206, {20604: 403, 20605: 409, 20606: 404}) from None
         cursor.execute("SELECT id_recepcion FROM recepcion_combustible WHERE numero_documento=:documento",
                        documento=body.documento)
         reception_id, = cursor.fetchone()

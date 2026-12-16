@@ -1,7 +1,6 @@
 from decimal import Decimal
 from io import BytesIO
 from math import asin, cos, radians, sin, sqrt
-import re
 import secrets
 from typing import Literal
 from urllib.parse import quote
@@ -10,6 +9,7 @@ import oracledb
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import Field, field_validator
 
+from app.database.errors import business_error
 from app.core.access import operation_scope, require_roles, station_scope
 from app.core.fechas import hora_boliviana
 from app.core.settings import settings
@@ -141,11 +141,7 @@ def register(cursor, person, vehicle, nozzle, operator, liters, code, evidence, 
             int(evidence == "HUELLA_SIMULADA"), requested,
         ])
     except oracledb.DatabaseError as error:
-        match = re.search(r"ORA-207(\d\d): ([^\n]+)", str(error))
-        if not match:
-            raise
-        status = {"04": 409, "11": 403, "14": 409}.get(match.group(1), 422)
-        raise HTTPException(status, match.group(2)) from None
+        raise business_error(error, 207, {20704: 409, 20711: 403, 20714: 409}) from None
     return int(request_id.getvalue()), int(load_id.getvalue())
 
 

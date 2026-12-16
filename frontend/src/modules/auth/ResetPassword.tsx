@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Brand } from '../../components/Brand'
 import { post } from '../../services/api'
 
 export default function ResetPassword() {
   const [token] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token'))
+  useEffect(() => {
+    if (token) history.replaceState(history.state, '', location.pathname)
+  }, [token])
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState('')
@@ -21,7 +24,6 @@ export default function ResetPassword() {
         setBusy(true); setError('')
         try {
           await post('/auth/restablecer', { token, clave: form.get('clave') })
-          history.replaceState(null, '', location.pathname)
           setDone(true)
         } catch (reason) { setError((reason as Error).message) }
         finally { setBusy(false) }

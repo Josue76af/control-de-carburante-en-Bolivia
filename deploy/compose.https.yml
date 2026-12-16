@@ -1,4 +1,9 @@
 services:
+  backend:
+    environment:
+      SIGES_PRODUCTION: "true"
+      ALLOWED_ORIGIN: https://${DOMAIN:?Indique el dominio público}
+      SECURE_COOKIES: "true"
   frontend:
     ports: !reset []
     environment:

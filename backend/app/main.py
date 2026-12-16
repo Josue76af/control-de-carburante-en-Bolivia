@@ -1,6 +1,5 @@
 from decimal import Decimal
 import logging
-import re
 
 import oracledb
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
@@ -8,12 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.core.access import require_roles, station_scope
+from app.core.access import require_roles
 from app.core.settings import settings
+from app.database.errors import business_error
 from app.database.oracle import connection, rows
-from app.modules import administracion, auth, consultas, gestion, operaciones, reportes, reservas
+from app.modules import administracion, auth, busqueda, consultas, gestion, operaciones, reportes, reservas
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
 
 app = FastAPI(title="SIGES-BO", version="1.0", docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None)
@@ -31,16 +30,19 @@ app.add_middleware(
 async def validation_error(request: Request, exc: RequestValidationError):
     if "/administracion/gestion/" in request.url.path:
         return JSONResponse({"detail": "Revise los campos, el rol y la longitud de la contraseña."}, status_code=422)
-    return await request_validation_exception_handler(request, exc)
+    # FastAPI incluye los valores recibidos incluso si son claves o tokens.
+    return JSONResponse({"detail": "Revise los datos ingresados."}, status_code=422)
 
 
 @app.middleware("http")
 async def origin_and_cache(request: Request, next_handler):
     if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
-        if (origin is not None and origin.rstrip("/") != settings.allowed_origin.rstrip("/")
+        if ((settings.siges_production and not origin)
+                or (origin is not None and origin != settings.allowed_origin)
                 or request.headers.get("sec-fetch-site") == "cross-site"):
-            return JSONResponse({"detail": "Origen de solicitud no permitido"}, status_code=403)
+            return JSONResponse({"detail": "Origen de solicitud no permitido"}, status_code=403,
+                                headers={"Cache-Control": "no-store"})
     response = await next_handler(request)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
@@ -50,7 +52,7 @@ async def origin_and_cache(request: Request, next_handler):
 @app.exception_handler(oracledb.Error)
 async def database_unavailable(request: Request, error: oracledb.Error):
     code = getattr(error.args[0], "full_code", "ORACLE")
-    logger.error("Fallo de base de datos %s en %s %s", code, request.method, request.url.path)
+    logger.error("Fallo de base de datos %s en %s %s", code, request.method, request.scope["route"].path)
     return JSONResponse({"detail": "Servicio Oracle no disponible"}, status_code=503)
 
 
@@ -91,14 +93,7 @@ def vehicle(placa: str, user=Depends(current_user)):
     allowed = {"OPERADOR", "ADMIN_ESTACION", "SUPERVISOR", "ADMIN_CENTRAL", "AUDITOR"}
     if not allowed.intersection(user["roles"]) and "PROPIETARIO" not in user["roles"]:
         raise HTTPException(403, "Sin permiso")
-    role = user["roles"][0]
-    scope, params = "1=1", {}
-    if role == "OPERADOR":
-        assigned, params = station_scope(user, "e.id_estacion")
-        scope = f"EXISTS (SELECT 1 FROM estacion_servicio e WHERE e.estado='ACTIVA' AND {assigned})"
-    elif role in {"ADMIN_ESTACION", "SUPERVISOR", "AUDITOR"}:
-        assigned, params = station_scope(user, "s.id_estacion")
-        scope = f"EXISTS (SELECT 1 FROM solicitud_carga s WHERE s.id_vehiculo=v.id_vehiculo AND {assigned})"
+    scope, params = busqueda.vehicle_scope(user)
     with connection() as db:
         cursor = db.cursor()
         cursor.execute(
@@ -252,9 +247,7 @@ def execute_load(db, body: LoadRequest, user):
             request_id, load_id,
         ])
     except oracledb.DatabaseError as error:
-        match = re.search(r"ORA-20\d{3}: ([^\n]+)", str(error))
-        message = match.group(1) if match else "La carga fue rechazada por Oracle"
-        raise HTTPException(422, message) from None
+        raise business_error(error, 207, {}) from None
     cursor.execute(
         """SELECT c.monto_total_bs, s.id_estacion FROM carga_combustible c
            JOIN solicitud_carga s ON s.id_solicitud=c.id_solicitud
@@ -287,7 +280,6 @@ def confirm(user=Depends(operator)):
     raise HTTPException(503, "Confirmación pendiente de identificación y reserva transaccional")
 
 
-from app.modules import busqueda
 
 router.include_router(busqueda.router)
 router.include_router(auth.router)

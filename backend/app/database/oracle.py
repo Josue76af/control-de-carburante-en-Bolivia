@@ -9,7 +9,7 @@ from app.core.settings import settings
 
 @lru_cache(maxsize=1)
 def get_pool():
-    if not settings.oracle_password or not settings.oracle_dsn:
+    if settings.oracle_user.upper() != "CARBURANTES_API" or not settings.oracle_password or not settings.oracle_dsn:
         raise HTTPException(503, "Servicio Oracle no disponible")
     return oracledb.create_pool(
         user=settings.oracle_user, password=settings.oracle_password,
