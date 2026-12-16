@@ -51,7 +51,7 @@ REPORTS = {
     "estaciones": aggregate("Consumo por estación", "e.codigo || ' · ' || e.nombre"),
     "categorias": aggregate("Consumo por categoría vehicular","v.tipo_vehiculo",
         CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
-    "cilindradas": aggregate("Consumo por cilindrada (cc)","NVL(TO_CHAR(v.cilindrada_cc),'Sin dato')",
+    "cilindradas": aggregate("Litros adquiridos por cilindrada (cc)","NVL(TO_CHAR(v.cilindrada_cc),'Sin dato')",
         CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo"),
     "combustibles": aggregate("Consumo por combustible", "f.nombre",
         CARGAS + " JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo JOIN tipo_combustible f ON f.id_combustible=v.id_combustible"),
@@ -102,7 +102,7 @@ for key, title in {
     "balance": "Entradas, salidas y saldo actual por tanque",
     "autonomia": "Autonomía estimada por estación",
     "incrementos": "Variación del volumen frente al período anterior",
-    "consumo_esperado": "Consumo observado y cobertura de datos",
+    "consumo_esperado": "Consumo esperado · Incompleto por falta de kilometraje",
 }.items():
     REPORTS[key] = Report(title, "", "", "", OP)
 REPORTS["trayectos"] = Report("Trayectos incompatibles detectados", "a.id_alerta,a.id_vehiculo,a.descripcion,a.fecha_deteccion",
@@ -128,12 +128,18 @@ def interval(start, end):
     return start, end
 
 
-def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
+def report_sql(kind, user, start, end, plate=None, estacion=None):
     report = REPORTS.get(kind)
     if report is None:
         raise HTTPException(404, "Reporte desconocido")
     require_roles(user, *report.roles)
     scope, params = report_scope(report, user)
+    if estacion is not None:
+        if kind not in PROJECT or report.scope == PERIOD:
+            raise HTTPException(422, "Este reporte no admite desglose por estación.")
+        column = "s.id_estacion" if report.scope == OP else report.scope
+        scope = f"({scope}) AND {column}=:estacion"
+        params["estacion"] = estacion
     begin = datetime.combine(start, time.min, ZONE)
     finish = datetime.combine(end + timedelta(days=1), time.min, ZONE)
     if report.scope != PERIOD:
@@ -147,14 +153,32 @@ def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
     if report.group:
         statement += f" GROUP BY {report.group}"
     order = report.group or ("1" if kind == "consumo" else f"{report.timestamp} DESC,2")
-    custom = consulta_indicador(kind, user)
+    custom = consulta_indicador(kind, user, estacion)
     if custom:
         statement, scope_binds = custom
         binds = {**scope_binds, "desde": binds["desde"], "hasta": binds["hasta"]}
-        order = {"concentracion": "litros DESC, propietario", "capacidad24": "fecha_fin DESC, placa",
+        order = {"concentracion": "litros DESC, propietario", "capacidad24": "fecha_fin DESC, placa, id_carga",
                  "balance": "id_estacion,id_tanque"}.get(kind, "1")
+    if kind == "trayectos":
+        order = "a.fecha_deteccion DESC,a.id_alerta"
+    return statement, binds, order
+
+
+def check_station(cursor, user, estacion):
+    if estacion is None:
+        return
+    scope, params = station_scope(user, "e.id_estacion")
+    cursor.execute(f"SELECT 1 FROM estacion_servicio e WHERE e.id_estacion=:estacion AND {scope}",
+                   {**params, "estacion": estacion})
+    if not cursor.fetchone():
+        raise HTTPException(403, "Estación fuera de su alcance.")
+
+
+def read_report(kind, user, start, end, offset, limit, plate=None, count=True, estacion=None):
+    statement, binds, order = report_sql(kind, user, start, end, plate, estacion)
     with connection() as db:
         cursor = db.cursor()
+        check_station(cursor, user, estacion)
         total = None
         paged = statement
         window_total = count and kind != "vehiculos"
@@ -178,20 +202,75 @@ def read_report(kind, user, start, end, offset, limit, plate=None, count=True):
             if not data and offset:
                 cursor.execute(f"SELECT COUNT(*) FROM ({statement})", binds)
                 total, = cursor.fetchone()
-        return report.title, columns, data, total
+        return REPORTS[kind].title, columns, data, total
+
+
+@dataclass(frozen=True)
+class Metric:
+    expression: str
+    label: str
+    unit: str
+
+
+PROJECT = {
+    "cupos": Metric("ROUND(100*SUM(litros_consumidos)/NULLIF(SUM(litros_asignados),0),2)", "Cupo utilizado", "%"),
+    "concentracion": Metric("MAX(porcentaje)", "Mayor participación de un propietario", "%"),
+    "cilindradas": Metric("SUM(litros)", "Litros adquiridos por cilindrada", "L"),
+    "balance": Metric("SUM(recibido_l-vendido_l)", "Entradas menos salidas de tanques", "L"),
+    "autonomia": Metric("MIN(dias_estimados)", "Menor autonomía estimada", "días"),
+    "incrementos": Metric("SUM(CASE WHEN evaluacion='REVISAR' THEN 1 WHEN anterior_l>0 THEN 0 END)",
+                          "Aumento de volumen de al menos 50 %", "estaciones"),
+    "capacidad24": Metric("COUNT(*)", "Cargas que superan dos tanques en 24 h", "cargas"),
+    "trayectos": Metric("COUNT(*)", "Trayectos incompatibles registrados", "alertas"),
+    "alertas": Metric("NVL(SUM(alertas),0)", "Alertas por tipo, gravedad y estado", "alertas"),
+}
+
+Station = Annotated[int | None, Query(gt=0)]
+
+
+@router.get("/proyecto")
+def project(user: User, desde: date | None = None, hasta: date | None = None, estacion: Station = None):
+    require_roles(user, *MANAGEMENT)
+    start, end = interval(desde, hasta)
+    items = []
+    with connection() as db:
+        cursor = db.cursor()
+        check_station(cursor, user, estacion)
+        for number, (kind, metric) in enumerate(PROJECT.items(), 1):
+            if user["roles"][0] not in REPORTS[kind].roles:
+                continue
+            item = dict(id=kind, numero=number, titulo=metric.label, unidad=metric.unit, valor=None)
+            items.append(item)
+            if kind == "cupos" and estacion is not None:
+                item["aviso"] = "Cupo por persona, sin desglose por estación."
+                continue
+            sql, binds, _ = report_sql(kind, user, start, end, estacion=estacion)
+            if kind == "cilindradas":
+                cursor.execute(f"""SELECT categoria, litros, SUM(litros) OVER () total FROM ({sql})
+                    ORDER BY litros DESC,categoria FETCH FIRST 5 ROWS ONLY""", binds)
+                groups = rows(cursor)
+                item["valor"] = groups[0]["total"] if groups else None
+                item["grupos"] = groups
+            else:
+                cursor.execute(f"SELECT {metric.expression} AS valor FROM ({sql})", binds)
+                item["valor"], = cursor.fetchone()
+    return {"desde": start, "hasta": end, "items": items}
 
 
 @router.get("")
 def catalog(user: User):
-    return [{"id": key, "titulo": item.title} for key, item in REPORTS.items() if user["roles"][0] in item.roles]
+    return [{"id": key, "titulo": item.title, "proyecto": key in PROJECT,
+             "por_estacion": key in PROJECT and item.scope != PERIOD}
+            for key, item in REPORTS.items() if user["roles"][0] in item.roles]
 
 
 @router.get("/{tipo}")
 def report(tipo: str, user: User, desde: date | None = None, hasta: date | None = None,
+           estacion: Station = None,
            pagina: Annotated[int, Query(ge=1)] = 1, limite: Annotated[int, Query(ge=1, le=100)] = 20,
            placa: Annotated[str | None, Query(max_length=15)] = None):
     start, end = interval(desde, hasta)
-    title, columns, data, total = read_report(tipo, user, start, end, (pagina - 1) * limite, limite, placa)
+    title, columns, data, total = read_report(tipo, user, start, end, (pagina - 1) * limite, limite, placa, estacion=estacion)
     return {"titulo": title, "columnas": columns, "items": data, "total": total, "desde": start, "hasta": end}
 
 
@@ -254,10 +333,11 @@ def format_export(kind, title, columns, data, start, end):
 
 @router.get("/{tipo}/exportar")
 def export(tipo: str, formato: Literal["csv", "xlsx", "pdf"], user: User,
+           estacion: Station = None,
            desde: date | None = None, hasta: date | None = None,
            placa: Annotated[str | None, Query(max_length=15)] = None):
     start, end = interval(desde, hasta)
-    title, columns, data, _ = read_report(tipo, user, start, end, 0, EXPORT_LIMIT + 1, plate=placa, count=False)
+    title, columns, data, _ = read_report(tipo, user, start, end, 0, EXPORT_LIMIT + 1, plate=placa, count=False, estacion=estacion)
     if len(data) > EXPORT_LIMIT:
         raise HTTPException(422, "La exportación supera 5.000 filas. Reduce el período o filtra por placa.")
     content, mime = format_export(formato, title, columns, data, start, end)
