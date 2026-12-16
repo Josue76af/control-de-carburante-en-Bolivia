@@ -6,6 +6,26 @@ Use la instancia EC2 existente con Amazon Linux y Docker Compose 2.24.4 o poster
 
 Configure el DNS del dominio o subdominio hacia la IP pública de EC2. Permita TCP 80 y 443 desde Internet para redirección, certificados y HTTPS. UDP 443 es opcional para HTTP/3. Limite SSH a los orígenes autorizados y mantenga el puerto 1521 sin exposición pública. Separe los entornos de pruebas, demostración y producción.
 
+### Oracle solo en 127.0.0.1 y acceso por SSH
+
+El siguiente ejemplo describe la publicación prevista en **el servicio Oracle existente** de EC2. No se agrega otra base al Compose web. Si el contenedor ya tiene este enlace, conservarlo. La API mantiene su conexión por la red privada a `oracle-free:1521/FREEPDB1`.
+
+```yaml
+ports:
+  - "127.0.0.1:1521:1521/tcp"
+```
+
+1. Antes de planificar cualquier cambio, comprobar en privado el origen y destino del montaje de datos, el nombre real del volumen o ruta, la imagen, las redes y la existencia de una copia recuperable. Conservar exactamente el montaje existente. Si es un volumen administrado fuera del proyecto, referenciarlo como externo por su nombre real. Si no se puede identificar, detenerse.
+2. Si la publicación actual es distinta, el cambio de puertos puede requerir recrear el contenedor en una ventana autorizada. No eliminar ni inicializar el volumen, crear uno vacío o arrancar dos instancias sobre los mismos archivos. Mantener el puerto del host existente si es distinto de 1521 y ajustar el destino del túnel. Eliminar cualquier publicación adicional del listener en el plan de cambio. No abrir Oracle en el Security Group.
+3. Desde EC2, comprobar con `docker port oracle-free 1521/tcp` que la única dirección del host sea `127.0.0.1` y confirmar los sockets y reglas de red con la [guía de evidencias](seguridad/evidencias-3-6.md). Verificar el mismo montaje y los conteos del diagnóstico 01 antes y después de cualquier intervención autorizada.
+4. Desde el equipo administrador, tras validar la identidad SSH de EC2, abrir el túnel y mantenerlo activo durante la sesión.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15529:127.0.0.1:1521 usuario@host-ec2
+```
+
+El cliente Oracle usa `127.0.0.1:15529/FREEPDB1`. El segundo `127.0.0.1` se refiere al host EC2. Solo se necesita SSH desde un origen autorizado. Cerrar el túnel al terminar.
+
 ## Auditoría, respaldo y migraciones
 
 Consulte `database/00_verificar_30_tablas.sql` en el esquema existente y revise `USER_OBJECTS`, `USER_ERRORS`, `USER_CONSTRAINTS` y `WEB_SCHEMA_VERSION`. La migración 004 exige resolver manualmente cuentas heredadas con varios roles; la 005 exige resolver placas que se duplicarían al normalizar.

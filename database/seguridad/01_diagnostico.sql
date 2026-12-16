@@ -17,7 +17,9 @@ END;
 /
 SET TRANSACTION READ ONLY;
 SELECT SYS_CONTEXT('USERENV','CON_NAME') pdb, SYSTIMESTAMP instante FROM dual;
-SELECT product, version_full FROM product_component_version WHERE product LIKE 'Oracle Database%';
+-- Solo el componente de base de datos informa VERSION_FULL, también en Oracle AI Database.
+SELECT product, version_full FROM product_component_version WHERE version_full IS NOT NULL;
+-- 003 otorga permisos y no registra una versión. Contrastar con 02 y 04.
 SELECT version_num FROM web_schema_version ORDER BY version_num;
 SELECT u.estado, NVL(r.nombre,'SIN ROL') rol_web, COUNT(*) asignaciones
 FROM usuario_sistema u LEFT JOIN usuario_rol ur ON ur.id_usuario=u.id_usuario

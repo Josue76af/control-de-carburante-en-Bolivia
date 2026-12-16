@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 # Desde la raíz en EC2. Solo lectura. No usar con trazas de shell.
+propietario_env_valido() {
+  local owner=$1 efectivo=$2 invocador=$3
+  [[ $owner == 0 || $owner == "$efectivo" ]] && return 0
+  # Solo root puede atribuir la ejecución al usuario original de sudo.
+  [[ $efectivo == 0 && $invocador =~ ^[1-9][0-9]*$ && $owner == "$invocador" ]]
+}
+
+publicacion_oracle_valida() {
+  [[ $1 == 1521/tcp && $2 == 127.0.0.1 ]]
+}
+
+# Permite probar las políticas sin consultar el host.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 set +x
 set -uo pipefail
 export LC_ALL=C
@@ -16,7 +30,7 @@ if [[ -f .env && ! -L .env ]]; then
   mode=$(stat -c %a .env)
   owner=$(stat -c %u .env)
   [[ $mode == 600 || $mode == 400 ]] || fail 'modo de .env'
-  [[ $owner == 0 || $owner == "$EUID" ]] || fail 'propietario de .env'
+  propietario_env_valido "$owner" "$EUID" "${SUDO_UID:-}" || fail 'propietario de .env'
 else
   pending 'configuración privada ausente o enlazada'
 fi
@@ -50,6 +64,10 @@ if ids=$(docker --host unix:///var/run/docker.sock ps -q 2>/dev/null) && [[ -n $
     while read -r target ip port; do
       [[ -n $port ]] || continue
       echo "Publicación $port hacia $target"
+      if [[ $target == 1521/* ]]; then
+        publicacion_oracle_valida "$target" "$ip" || fail "Oracle fuera de 127.0.0.1 TCP en $port"
+        continue
+      fi
       [[ $ip == 127.* || $ip == ::1 ]] && continue
       case "$target:$port" in
         80/tcp:80) web80=1 ;;
