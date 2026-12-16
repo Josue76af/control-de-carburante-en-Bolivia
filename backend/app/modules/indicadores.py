@@ -2,9 +2,15 @@
 from app.core.access import operation_scope, station_scope
 
 
-def consulta_indicador(tipo, user):
+def consulta_indicador(tipo, user, estacion=None):
+    if tipo not in {"capacidad24", "concentracion", "incrementos", "balance", "autonomia", "consumo_esperado"}:
+        return None
     op, op_args = operation_scope(user)
     station, station_args = station_scope(user, "t.id_estacion")
+    if estacion is not None:
+        op = f"({op}) AND s.id_estacion=:estacion"
+        station = f"({station}) AND t.id_estacion=:estacion"
+        op_args["estacion"] = station_args["estacion"] = estacion
     operations = f"""
         FROM solicitud_carga s JOIN carga_combustible c ON c.id_solicitud=s.id_solicitud
         JOIN vehiculo v ON v.id_vehiculo=s.id_vehiculo
@@ -12,8 +18,8 @@ def consulta_indicador(tipo, user):
     """
     period = "c.fecha_fin>=:desde AND c.fecha_fin<:hasta"
     if tipo == "capacidad24":
-        return f"""SELECT placa, fecha_fin, litros_24h, capacidad_tanque_l FROM (
-            SELECT v.placa,c.fecha_fin,v.capacidad_tanque_l,
+        return f"""SELECT placa, fecha_fin, litros_24h, capacidad_tanque_l, id_carga FROM (
+            SELECT v.placa,c.fecha_fin,v.capacidad_tanque_l,c.id_carga,
             SUM(c.litros_reales) OVER (PARTITION BY v.id_vehiculo ORDER BY c.fecha_fin
                 RANGE BETWEEN INTERVAL '1' DAY PRECEDING AND CURRENT ROW) litros_24h
             {operations} AND c.fecha_fin>=:desde-INTERVAL '1' DAY AND c.fecha_fin<:hasta
@@ -49,4 +55,3 @@ def consulta_indicador(tipo, user):
         return f"""SELECT v.placa, SUM(c.litros_reales) litros_despachados,
             'Faltan kilómetros recorridos y consumo de referencia del vehículo' AS limitacion
             {operations} AND {period} GROUP BY v.placa""", op_args
-    return None

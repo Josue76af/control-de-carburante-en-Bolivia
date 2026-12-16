@@ -213,6 +213,15 @@ label small { color: var(--danger); }
 .result .button { margin-top: 10px; }
 .table-search { width: min(100%, 330px); margin-bottom: 12px; }
 .record-actions { margin-bottom: 14px; }
+.project-kpis .report-filters { margin-top: 1rem; }
+.project-kpis label, .report-filters select { min-width: 0; max-width: 100%; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 1rem; margin: .75rem 0 1.5rem; }
+.project-grid article { display: flex; flex-direction: column; align-items: start; gap: .6rem; padding: 1rem; border: 1px solid var(--border); border-radius: 12px; }
+.project-grid h4 { margin: 0; font-size: .95rem; }
+.project-grid strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.project-grid a { margin-top: auto; text-decoration: underline; text-underline-offset: .2em; }
+.project-grid details { width: 100%; font-size: .875rem; }
+.project-grid summary { cursor: pointer; }
 .record-actions form { margin-top: 14px; max-width: 520px; }
 .record-actions > .actions { align-items: end; }
 .record-actions .station-lookup { margin-top: 0; display: flex; align-items: end; }

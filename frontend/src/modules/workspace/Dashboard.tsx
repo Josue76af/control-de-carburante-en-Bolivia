@@ -2,6 +2,7 @@ import { display } from '../../services/presentacion'
 import { lazy, Suspense, useCallback, useState } from 'react'
 const RoleDetails = lazy(()=>import('./RoleDetails'))
 import Records from './Records'
+import ProjectIndicators from './ProjectIndicators'
 import { Link } from 'react-router'
 import type { User } from '../../services/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,7 +24,7 @@ const profiles: Record<string, {title: string; links: [string,string][]}> = {
 export default function Dashboard({user,demo}: {user: User; demo: boolean}) {
   const cache = useQueryClient()
   const refreshDashboard = () => cache.invalidateQueries({predicate: entry =>
-    ['dashboard','quota-dashboard','tank-dashboard','station-map','records'].includes(String(entry.queryKey[0]))})
+    ['dashboard','project','quota-dashboard','tank-dashboard','station-map','records'].includes(String(entry.queryKey[0]))})
   const profile = profiles[user.roles[0]]
   const [days,setDays] = useState(user.roles[0] === 'OPERADOR' && !demo ? 1 : 7)
   const [end,setEnd] = useState('')
@@ -77,6 +78,8 @@ export default function Dashboard({user,demo}: {user: User; demo: boolean}) {
       {query.data.distribucion.filas.length ? <div className="table-wrap"><table><thead><tr><th>Grupo</th><th>Operaciones</th><th>Litros</th><th>Ventas (Bs)</th><th>Participación</th></tr></thead>
         <tbody>{query.data.distribucion.filas.map(row=><tr key={row.categoria}><th>{row.categoria}</th><td>{row.operaciones}</td><td>{numbers.format(row.litros)}</td>
         <td>{numbers.format(row.monto_bs)}</td><td>{numbers.format(row.porcentaje)} %</td></tr>)}</tbody></table></div> : <p>Sin operaciones para estos filtros.</p>}</section>}
+    {!demo && ['ADMIN_CENTRAL','ADMIN_ESTACION','AUDITOR','SUPERVISOR'].includes(user.roles[0]) &&
+      <ProjectIndicators refresh={refresh}/>}
     {query.data.secciones?.map(section=><details key={section.titulo} className="card dashboard-section"><summary>{section.titulo}</summary>
       {section.filas.length ? <div className="table-wrap"><table><thead><tr>{Object.keys(section.filas[0]).map(k=><th key={k}>{k.replace(/_/g,' ')}</th>)}</tr></thead>
         <tbody>{section.filas.map((row,index)=><tr key={index}>{Object.entries(row).map(([k,v])=><td key={k}>{k==='placa' ? <Link to={'/app/ficha/'+v}>{v}</Link> : display(v)}</td>)}</tr>)}</tbody></table></div> : <p>{section.vacio}</p>}
