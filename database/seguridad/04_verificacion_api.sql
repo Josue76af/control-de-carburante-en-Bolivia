@@ -57,7 +57,7 @@ BEGIN
     revisar(r.privilege||':'||r.table_name,r.grantee,r.grantable);
   END LOOP;
   FOR r IN (SELECT privilege,table_name,column_name,grantee,grantable FROM all_col_privs
-    WHERE owner='CARBURANTES' AND (grantee IN ('CARBURANTES_API','PUBLIC')
+    WHERE table_schema='CARBURANTES' AND (grantee IN ('CARBURANTES_API','PUBLIC')
     OR grantee IN (SELECT role FROM session_roles))) LOOP
     revisar(r.privilege||':'||r.table_name||':'||r.column_name,r.grantee,r.grantable);
   END LOOP;

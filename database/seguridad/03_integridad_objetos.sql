@@ -23,6 +23,15 @@ SELECT table_name,constraint_name FROM user_constraints
 WHERE status<>'ENABLED' OR validated<>'VALIDATED';
 SELECT table_name,column_name FROM user_tab_columns WHERE nullable='N' ORDER BY 1,2;
 SELECT trigger_name,table_name,status FROM user_triggers ORDER BY 1;
+-- La migración 005 limita habilitaciones subvencionadas, no vehículos registrados.
+WITH previstos (nombre, estado) AS (
+  SELECT 'TRG_VEHICULO_MAX_DOS','DISABLED' FROM dual UNION ALL
+  SELECT 'TRG_HABILITACION_LIMITE','ENABLED' FROM dual
+)
+SELECT p.nombre,p.estado esperado,NVL(t.status,'AUSENTE') observado,
+       CASE WHEN t.status=p.estado AND o.status='VALID' THEN 'OK' ELSE 'REVISAR' END resultado
+FROM previstos p LEFT JOIN user_triggers t ON t.trigger_name=p.nombre
+LEFT JOIN user_objects o ON o.object_name=p.nombre AND o.object_type='TRIGGER';
 SELECT object_type,object_name,status FROM user_objects WHERE status<>'VALID';
 SELECT object_name,authid FROM user_procedures WHERE object_type='PROCEDURE' ORDER BY 1;
 SELECT COUNT(*) vehiculos_huerfanos FROM vehiculo v
