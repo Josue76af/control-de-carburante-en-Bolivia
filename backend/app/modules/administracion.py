@@ -1,11 +1,11 @@
 from datetime import date, datetime, time
 from decimal import Decimal
-import re
 from typing import Literal
 
 import oracledb
 from fastapi import APIRouter, HTTPException, Request
 
+from app.database.errors import business_error
 from app.core.access import require_roles
 from app.database.oracle import connection, rows
 from app.modules.consultas import User
@@ -69,11 +69,7 @@ def call_catalog(cursor, procedure, values):
     try:
         cursor.callproc(procedure, values)
     except oracledb.DatabaseError as error:
-        match = re.search(r"ORA-208(2[1-5]): ([^\n]+)", str(error))
-        if not match:
-            raise
-        status = {"22": 409, "23": 404, "25": 409}.get(match.group(1), 422)
-        raise HTTPException(status, match.group(2)) from None
+        raise business_error(error, 208, {20822: 409, 20823: 404, 20825: 409}) from None
 
 
 @router.post("/precios", status_code=201)

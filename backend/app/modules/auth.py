@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import oracledb
 from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
 
@@ -34,6 +34,13 @@ class LoginRequest(Account):
 class ResetRequest(BaseModel):
     token: str = Field(min_length=40, max_length=100)
     clave: str = Field(min_length=12, max_length=256)
+
+    @field_validator("clave")
+    @classmethod
+    def minimum_length(cls, value):
+        if len(value.strip()) < 12:
+            raise ValueError("Contraseña demasiado corta")
+        return value
 
 
 def digest(value):
