@@ -2,6 +2,8 @@
 **/*.pem
 **/*.key
 **/*.csv
+**/*.seed-journal
+**/*.seed-tmp
 **/*.dmp*
 **/*.bak
 **/*.p12

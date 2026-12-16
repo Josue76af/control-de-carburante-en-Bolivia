@@ -8,6 +8,8 @@
 *.pfx
 *.dmp
 *.dmp.*
+*.seed-journal
+*.seed-tmp
 *.bak
 *.par
 *credenciales*.csv
