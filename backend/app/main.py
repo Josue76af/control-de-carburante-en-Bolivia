@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field
 from app.core.access import require_roles, station_scope
 from app.core.settings import settings
 from app.database.oracle import connection, rows
-from app.modules import administracion, auth, consultas, operaciones, reportes, reservas
+from app.modules import administracion, auth, consultas, gestion, operaciones, reportes, reservas
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 
 app = FastAPI(title="SIGES-BO", version="1.0", docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None)
@@ -23,6 +25,13 @@ app.add_middleware(
     allow_credentials=True, allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if "/administracion/gestion/" in request.url.path:
+        return JSONResponse({"detail": "Revise los campos, el rol y la longitud de la contraseña."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")
@@ -287,5 +296,6 @@ router.include_router(operaciones.router)
 router.include_router(reservas.router)
 router.include_router(reportes.router)
 router.include_router(administracion.router)
+router.include_router(gestion.router)
 app.include_router(router, prefix="/api/v1")
 app.include_router(router, prefix="/api", include_in_schema=False)

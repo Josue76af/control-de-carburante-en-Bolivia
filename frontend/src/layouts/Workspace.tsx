@@ -14,6 +14,7 @@ const OraclePos = lazy(() => import('../modules/pos/OraclePos'))
 const OperationalForms = lazy(() => import('../modules/workspace/OperationalForms'))
 const Reports = lazy(() => import('../modules/workspace/Reports'))
 const Receipt = lazy(() => import('../modules/pos/Receipt'))
+const Accounts = lazy(() => import('../modules/workspace/Accounts'))
 const NationalAdmin = lazy(() => import('../modules/workspace/NationalAdmin'))
 const StationAdmin = lazy(() => import('../modules/workspace/NationalAdmin').then(module => ({ default: module.StationAdmin })))
 const sections = [
@@ -28,6 +29,7 @@ const sections = [
   { slug: 'reclamos', label: 'Reclamos', icon: ClipboardList, path: '/reclamos', paginated: true, allow: ['PROPIETARIO', 'ADMIN_ESTACION', 'ADMIN_CENTRAL'] },
   { slug: 'auditoria', label: 'Auditoría', icon: ClipboardList, path: '/auditoria', paginated: true, allow: ['AUDITOR', 'ADMIN_CENTRAL'] },
   { slug: 'reportes', label: 'Reportes', icon: ClipboardList, allow: Object.keys(roles) },
+  { slug: 'gestion', label: 'Usuarios y propietarios', icon: ClipboardList, allow: ['ADMIN_CENTRAL'] },
   { slug: 'politicas', label: 'Políticas y precios', icon: Gauge, allow: ['ADMIN_CENTRAL'] },
 ]
 
@@ -92,7 +94,7 @@ export default function Workspace() {
   const demo = settings.mode === 'demo'
   const profile = roles[user.roles[0] as keyof typeof roles]
   const available = sections.filter(section => user.roles.some(role => section.allow.includes(role)))
-    .filter(section => !demo || !['reclamos', 'reportes', 'politicas'].includes(section.slug))
+    .filter(section => !demo || !['reclamos', 'reportes', 'politicas', 'gestion'].includes(section.slug))
   const current = available.find(section => `/app${section.slug ? '/' + section.slug : ''}` === location.pathname) ?? available[0]
   const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
   const matches = search.trim() ? available.filter(item => fold(item.label).includes(fold(search.trim()))) : []
@@ -153,6 +155,7 @@ export default function Workspace() {
             {!demo && <Route path="comprobantes/:codigo" element={<Receipt/>}/>}
             {available.filter(item => item.slug).map(item => <Route key={item.slug} path={item.slug}
               element={item.slug === 'cargas' ? (demo ? <Pos config={settings}/> : <OraclePos enabled={settings.biometria_simulada}/>)
+                : item.slug === 'gestion' ? <Accounts/>
                 : item.slug === 'reportes' ? <Reports/> : item.slug === 'politicas' ? <NationalAdmin/> : <>
                 {!demo && role === 'ADMIN_CENTRAL' && item.slug === 'estaciones' && <StationAdmin/>}
                 {!demo && role === 'ADMIN_ESTACION' && item.slug === 'inventario' && <OperationalForms key="inventario" modes={['recepcion', 'medicion']}/>}

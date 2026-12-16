@@ -214,6 +214,9 @@ def recovery(body: Account, request: Request, tasks: BackgroundTasks):
         if account and account[3]:
             token = secrets.token_urlsafe(36)
             cursor.execute("SELECT id_usuario FROM usuario_sistema WHERE id_usuario=:id FOR UPDATE", id=account[0])
+            if find_account(cursor, username) != account:
+                db.commit()
+                return {"estado": "solicitud recibida"}
             cursor.execute("DELETE FROM web_recuperacion WHERE id_usuario=:id", id=account[0])
             cursor.execute("""
                 INSERT INTO web_recuperacion (token_hash, id_usuario, vence_en)
